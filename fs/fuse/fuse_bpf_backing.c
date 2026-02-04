@@ -1399,6 +1399,37 @@ out:
 	return ret;
 }
 
+int fuse_lookup_revalidate_backing(struct fuse_bpf_args *fa, struct inode *dir,
+				   struct dentry *entry, unsigned int flags)
+{
+	struct path *backing_path = &get_fuse_dentry(entry)->backing_path;
+	struct fuse_entry_out *feo = (void *)fa->out_args[0].value;
+	struct kstat stat;
+	int err;
+
+	if (!backing_path->dentry || d_is_negative(backing_path->dentry)) {
+		fa->error_in = -ENOENT;
+		return 0;
+	}
+
+	err = vfs_getattr(backing_path, &stat, STATX_BASIC_STATS, 0);
+	if (!err)
+		fuse_stat_to_attr(get_fuse_conn(dir),
+				  d_inode(backing_path->dentry), &stat, &feo->attr);
+	return err;
+}
+
+void *fuse_lookup_revalidate_finalize(struct fuse_bpf_args *fa, struct inode *dir,
+				      struct dentry *entry, unsigned int flags)
+{
+	struct fuse_entry_bpf_out *febo = fa->out_args[1].value;
+
+	if (!febo)
+		return NULL;
+	fuse_entry_bpf_put(container_of(febo, struct fuse_entry_bpf, out));
+	return NULL;
+}
+
 int fuse_revalidate_backing(struct inode *dir, const struct qstr *name,
 			    struct dentry *entry, unsigned int flags)
 {

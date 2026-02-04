@@ -486,11 +486,15 @@ static int fuse_dentry_revalidate(struct inode *dir, const struct qstr *name,
 		fm = get_fuse_mount(inode);
 
 #ifdef CONFIG_FUSE_BPF
-		/* TODO: Once we're handling timeouts for backing inodes, do a
-		 * bpf based lookup_revalidate here.
-		 */
 		if (get_fuse_inode(dir)->backing_inode) {
-			ret = 1;
+			struct fuse_err_ret fer;
+
+			fer = fuse_bpf_backing(dir, struct fuse_lookup_io,
+					       fuse_lookup_initialize,
+					       fuse_lookup_revalidate_backing,
+					       fuse_lookup_revalidate_finalize,
+					       dir, entry, flags);
+			ret = IS_ERR(fer.result) ? PTR_ERR(fer.result) : 1;
 			goto out;
 		}
 #endif
