@@ -316,3 +316,5 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_wbt_wait);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_workingset_memcg_refault_skip_account);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_wq_lockup_pool);
 /* keep-sorted end */
+
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_rvh_do_el1_brk);
