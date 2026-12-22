@@ -3066,8 +3066,6 @@ static void ufshcd_setup_scsi_cmd(struct ufs_hba *hba, struct scsi_cmnd *cmd,
 	__ufshcd_setup_cmd(hba, cmd, lun, tag);
 	lrbp->intr_cmd = !ufshcd_is_intr_aggr_allowed(hba);
 	lrbp->req_abort_skip = false;
-
-	ufshcd_comp_scsi_upiu(hba, cmd);
 }
 
 /**
@@ -3197,6 +3195,8 @@ static enum scsi_qc_status ufshcd_queuecommand(struct Scsi_Host *host,
 		ufshcd_release(hba);
 		goto out;
 	}
+
+	ufshcd_comp_scsi_upiu(hba, cmd);
 
 	err = ufshcd_map_sg(hba, cmd);
 	if (err) {
