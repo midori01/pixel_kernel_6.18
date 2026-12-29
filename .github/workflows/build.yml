@@ -84,6 +84,11 @@ on:
         required: true
         default: true
         type: boolean
+      use_adios:
+        description: 'Feature: ADIOS I/O Scheduler'
+        required: true
+        default: true
+        type: boolean
       use_ccache:
         description: 'Build: Ccache Speedup'
         required: true
@@ -343,6 +348,13 @@ jobs:
           bash "$VPNHIDE_DIR/kpatch/scripts/apply.sh" . android17-6.18
           record "VPNHide Next" "$VPNHIDE_DIR" https://github.com/soranerai/vpnhide_next_backend/commit/ "$TAG"
 
+      - name: Add ADIOS I/O Scheduler
+        if: inputs.use_adios
+        working-directory: work/common
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          apply_patch adios
+
       - name: Add NoMount
         if: inputs.use_nomount
         working-directory: work/common
@@ -406,6 +418,7 @@ jobs:
           use_nomount: ${{ inputs.use_nomount }}
           use_fgetpriority: ${{ inputs.use_fgetpriority }}
           use_rkpvb: ${{ inputs.use_rkpvb }}
+          use_adios: ${{ inputs.use_adios }}
 
       - name: Finalize Kernel Config
         working-directory: work/common
