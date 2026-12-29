@@ -4,18 +4,19 @@ WORK="$GITHUB_WORKSPACE/work"
 
 fail() {
   echo "::error::$*"
+  echo "$*" > "$WORK/failure"
   exit 1
 }
 
 # apply_patch <name> [fuzz]
 apply_patch() {
-  patch --batch --forward --fuzz="${2:-0}" -p1 < "$PATCHES/$1.patch"
+  patch --batch --forward --fuzz="${2:-0}" -p1 < "$PATCHES/$1.patch" || fail "Patch $1 does not apply"
 }
 
 # apply_ksu_patch <ref>: a commit of midori01/KernelSU
 apply_ksu_patch() {
   curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/ksu.patch" "https://github.com/midori01/KernelSU/commit/$1.patch"
-  patch --batch -p1 -d KernelSU < "$RUNNER_TEMP/ksu.patch"
+  patch --batch -p1 -d KernelSU < "$RUNNER_TEMP/ksu.patch" || fail "KernelSU patch $1 does not apply"
 }
 
 # checkout_latest_tag <url> <directory>: sets TAG
@@ -34,8 +35,5 @@ add_kconfig() {
 
 # record <component> <directory> <commit URL prefix> <version>: for the build summary
 record() {
-  local sha date
-  sha=$(git -C "$2" rev-parse HEAD)
-  date=$(git -C "$2" log -1 --format=%cd --date=format:%Y-%m-%d)
-  printf '%s\t%s · [`%s`](%s%s) · %s\n' "$1" "$4" "${sha:0:7}" "$3" "$sha" "$date" >> "$WORK/components.tsv"
+  printf '%s\t[%s](%s%s)\t%s\n' "$1" "$4" "$3" "$(git -C "$2" rev-parse HEAD)" "$(git -C "$2" log -1 --format=%cd --date=format:"%Y-%m-%d %H:%M %z")" >> "$WORK/components.tsv"
 }
