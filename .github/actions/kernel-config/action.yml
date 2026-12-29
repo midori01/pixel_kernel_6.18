@@ -22,6 +22,8 @@ inputs:
     required: true
   use_nomount:
     required: true
+  use_fgetpriority:
+    required: true
 
 runs:
   using: "composite"
@@ -130,6 +132,12 @@ runs:
         if [ "${{ inputs.use_nomount }}" = true ]; then
           cat >> "$CONFIG_FILE" <<-'EOF'
         CONFIG_NOMOUNT=y
+        EOF
+        fi
+
+        if [ "${{ inputs.use_fgetpriority }}" = true ]; then
+          cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_FGETPRIORITY=y
         EOF
         fi
 
