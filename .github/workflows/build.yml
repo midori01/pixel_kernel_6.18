@@ -166,6 +166,21 @@ jobs:
           path: .ccache
           key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
 
+      - name: Check Driver Interface
+        id: modules
+        run: |
+          image="$OUT/arch/arm64/boot/Image"
+          strings "$image" > work/strings
+          grep -m1 -E '^6\.18\.[0-9]+.* SMP .*RANDSTRUCT_' work/strings > work/vermagic
+          symvers="$OUT/Module.symvers"
+          [ -s "$symvers" ] || symvers="$OUT/vmlinux.symvers"
+          python3 .github/scripts/check_modules.py "$symvers" work/vermagic work/prebuilts | tee work/modules.log
+
+      - name: Check Structure Layouts
+        id: layouts
+        if: ${{ !cancelled() && hashFiles('work/out/arch/arm64/boot/Image') }}
+        run: python3 .github/scripts/check_layout.py work/Image.prebuilt "$OUT/arch/arm64/boot/Image" | tee work/layouts.log
+
       - name: Collect Build Info
         if: ${{ !cancelled() }}
         run: |
