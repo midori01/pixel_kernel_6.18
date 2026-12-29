@@ -1,0 +1,182 @@
+name: Build Kernel
+
+run-name: Kernel 6.18
+
+on:
+  workflow_dispatch:
+    inputs:
+      use_ccache:
+        description: 'Build: Ccache Speedup'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  CONFIG: .github/config/rango.json
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Load Config
+        run: |
+          mkdir -p work
+          jq -r 'to_entries[] | "CFG_\(.key | ascii_upcase)=\(.value)"' "$CONFIG" >> "$GITHUB_ENV"
+          echo "MIRROR_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$(jq -r .mirror_tag "$CONFIG")" >> "$GITHUB_ENV"
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq aria2 bc bison ccache flex libdw-dev libelf-dev libssl-dev lz4 pigz
+
+      - name: Download Toolchains & Kernel Source
+        run: |
+          fetch() {
+            mkdir -p "work/$1"
+            aria2c -q -s16 -x16 -k1M --max-tries=10 --retry-wait=10 -d work -o "$1.tar.gz" "$MIRROR_URL/$2"
+            tar -I pigz -xf "work/$1.tar.gz" -C "work/$1"
+            rm "work/$1.tar.gz"
+          }
+          pids=()
+          fetch clang "clang-$CFG_CLANG_VERSION.tar.gz" & pids+=($!)
+          fetch rust "rust-$CFG_RUST_VERSION.tar.gz" & pids+=($!)
+          fetch build-tools build-tools.tar.gz & pids+=($!)
+          fetch clang-tools clang-tools.tar.gz & pids+=($!)
+          fetch common "kernel-${CFG_KERNEL_COMMIT:0:12}.tar.gz" & pids+=($!)
+          fetch prebuilts "prebuilts-$CFG_DEVICE-$CFG_RELEASE.tar.gz" & pids+=($!)
+          for pid in "${pids[@]}"; do wait "$pid"; done
+
+      - name: Setup Build Environment
+        env:
+          BUILDER: midori@build-host
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          work="$GITHUB_WORKSPACE/work"
+          [[ "$BUILDER" == *?@?* ]] || fail "The builder must look like user@host"
+          for dir in build-tools clang-tools rust clang; do echo "$work/$dir/bin" >> "$GITHUB_PATH"; done
+          {
+            echo "OUT=$work/out"
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=string:$CFG_CLANG_VERSION"
+            echo "CCACHE_MAXSIZE=2G"
+            echo "CCACHE_KEY=ccache-$CFG_DEVICE-$CFG_RELEASE-$CFG_CLANG_VERSION"
+            echo "ARCH=arm64"
+            echo "LLVM=1"
+            echo "LLVM_IAS=1"
+            echo "LOCALVERSION="
+            echo "LIBCLANG_PATH=$work/clang/lib"
+            echo "KCFLAGS=-D__ANDROID_COMMON_KERNEL__"
+            echo "KCPPFLAGS=-ffile-prefix-map=$work=/proc/self/cwd"
+            echo "KCPPFLAGS_COMPAT=-ffile-prefix-map=$work=/proc/self/cwd"
+            echo "KRUSTFLAGS=--remap-path-prefix=$work=/proc/self/cwd"
+            echo "RUSTC_FORCE_RUSTC_VERSION=rustc-android"
+            echo "CLANG_AUTOFDO_PROFILE=$work/common/gki/aarch64/afdo/kernel.afdo"
+            echo "KBUILD_GENDWARFKSYMS_STABLE=1"
+            echo "KBUILD_BUILD_USER=${BUILDER%@*}"
+            echo "KBUILD_BUILD_HOST=${BUILDER#*@}"
+            echo "KBUILD_BUILD_VERSION=1"
+            echo "KBUILD_BUILD_TIMESTAMP=${BUILD_TIMESTAMP:-$(date -u +'%a %b %d %H:%M:%S UTC %Y')}"
+            echo "TZ=UTC"
+            echo "LC_ALL=C"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup Ccache Wrappers
+        if: inputs.use_ccache
+        run: |
+          mkdir -p work/ccache-bin
+          for tool in clang clang++; do
+            printf '#!/bin/sh\nexec ccache %s "$@"\n' "$GITHUB_WORKSPACE/work/clang/bin/$tool" > "work/ccache-bin/$tool"
+            chmod +x "work/ccache-bin/$tool"
+          done
+          echo "$GITHUB_WORKSPACE/work/ccache-bin" >> "$GITHUB_PATH"
+
+      - name: Restore Ccache
+        if: inputs.use_ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
+          restore-keys: ${{ env.CCACHE_KEY }}-
+
+      - name: Adapt to Stock ROM
+        working-directory: work/common
+        run: |
+          # The stock command line has initcall_blacklist=gcma_init, meant for its own GCMA module
+          sed -i 's/\bgcma_init\b/gcma_builtin_init/' mm/gcma.c
+          grep -Fxq 'core_initcall(gcma_builtin_init);' mm/gcma.c
+
+      - name: Extract Prebuilt Kernel Config
+        working-directory: work/common
+        run: |
+          mkdir -p "$OUT"
+          printf %s "$CFG_LOCALVERSION" > "$OUT/localversion"
+          lz4 -dq ../prebuilts/Image.lz4 ../Image.prebuilt
+          scripts/extract-ikconfig ../Image.prebuilt > ../prebuilt.config
+          cp ../prebuilt.config "$OUT/.config"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/extract_module_key.py" ../Image.prebuilt ../prebuilts/System.map ../prebuilt_modules.pem
+          openssl x509 -in ../prebuilt_modules.pem -noout -subject -fingerprint -sha256
+
+      - name: Add Feature Configs
+        uses: ./.github/actions/kernel-config
+        with:
+          config_path: work/out/.config
+          trusted_keys: ${{ github.workspace }}/work/prebuilt_modules.pem
+
+      - name: Finalize Kernel Config
+        working-directory: work/common
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          requested=$(sed "1,$(wc -l < ../prebuilt.config)d" "$OUT/.config")
+          make -j"$(nproc)" O="$OUT" olddefconfig
+          echo "Differences from the prebuilt kernel config:"
+          scripts/diffconfig ../prebuilt.config "$OUT/.config" | tee ../config.diff
+          dropped=$(grep -vxFf "$OUT/.config" <<< "$requested" | grep '=' || true)
+          [ -z "$dropped" ] || fail "Requested options were dropped: $dropped"
+          enabled=$(sed -nE 's/^# (CONFIG_\w+) is not set$/^\1=/p' <<< "$requested" | grep -f - "$OUT/.config" || true)
+          [ -z "$enabled" ] || fail "Options that must be off are on: $enabled"
+          make -j"$(nproc)" O="$OUT" prepare
+          hash=$(sed -nE 's/.*RANDSTRUCT_HASHED_SEED "(.*)"/\1/p' "$OUT/include/generated/randstruct_hash.h")
+          [ "$hash" = "$CFG_RANDSTRUCT_HASH" ] || fail "The structure randomization seed differs"
+
+      - name: Compile Kernel
+        id: compile
+        working-directory: work/common
+        run: |
+          ccache -z
+          make -k -j"$(nproc)" O="$OUT" Image 2>&1 | tee ../build.log
+          ccache -s | tee ../ccache.log
+          echo "COMPILE_TIME=$((SECONDS / 60))m $((SECONDS % 60))s" >> "$GITHUB_ENV"
+
+      - name: Save Ccache
+        if: ${{ !cancelled() && inputs.use_ccache && steps.compile.outcome != 'skipped' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
+
+      - name: Collect Build Info
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p dist
+          cp "$OUT"/*.symvers "$OUT/System.map" work/config.diff work/vermagic dist/ 2>/dev/null || true
+          cp "$OUT/.config" dist/kernel.config 2>/dev/null || true
+
+      - name: Upload Build Info
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-info
+          path: dist/
+          retention-days: 7
