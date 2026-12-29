@@ -25,12 +25,14 @@ on:
         options:
           - 'branch link hijacking'
           - 'syscall table tampering'
+          - 'manual'
       midorisu_bk_hook_mode:
         description: 'KernelSU: BK Hook Mode'
         required: true
-        default: 'tracepoint'
+        default: 'manual'
         type: choice
         options:
+          - 'manual'
           - 'tracepoint'
       ksu_debug:
         description: 'KernelSU: Debug'
@@ -235,6 +237,18 @@ jobs:
           SUSFS_URL="$SUSFS_REPO/commit/"
           [[ "$SUSFS_REPO" != *gitlab.com* ]] || SUSFS_URL="$SUSFS_REPO/-/commit/"
           record SUSFS "$SUSFS_DIR" "$SUSFS_URL" "$(sed -nE 's/^#define SUSFS_VERSION "(.*)"/\1/p' include/linux/susfs.h)"
+
+      - name: Add Manual Hooks
+        if: >-
+          (inputs.ksu_variant == 'MidoriSU-XX' && inputs.midorisu_xx_hook_mode == 'manual') ||
+          (inputs.ksu_variant == 'MidoriSU-BK' && inputs.midorisu_bk_hook_mode == 'manual')
+        working-directory: work/common
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          case "${{ inputs.ksu_variant }}" in
+            MidoriSU-XX) apply_patch scope-min-manual-hooks-v2.3 ;;
+            MidoriSU-BK) apply_patch resukisu-manual-hooks ;;
+          esac
 
       - name: Extract Prebuilt Kernel Config
         working-directory: work/common
