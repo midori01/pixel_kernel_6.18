@@ -8,6 +8,8 @@ inputs:
     required: true
   variant:
     required: true
+  enable_susfs:
+    required: true
   midorisu_xx_hook_mode:
     required: true
   midorisu_bk_hook_mode:
@@ -89,6 +91,14 @@ runs:
         # CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set
         EOF
           fi
+        fi
+
+        if [ "${{ inputs.variant }}" != None ] && [ "${{ inputs.enable_susfs }}" = true ]; then
+          cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_KSU_SUSFS=y
+        EOF
+        else
+          echo "# CONFIG_KSU_SUSFS is not set" >> "$CONFIG_FILE"
         fi
 
         if [ "${{ inputs.variant }}" != None ] && [ "${{ inputs.ksu_debug }}" = true ]; then

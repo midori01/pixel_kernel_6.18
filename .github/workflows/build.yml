@@ -37,6 +37,11 @@ on:
         required: true
         default: false
         type: boolean
+      enable_susfs:
+        description: 'KernelSU: SUSFS'
+        required: true
+        default: true
+        type: boolean
       use_extra_features:
         description: 'KernelSU: Extra Features & Fixes'
         required: true
@@ -47,6 +52,11 @@ on:
         required: true
         default: true
         type: boolean
+      susfs_commit:
+        description: 'Build: SUSFS Commit (blank for latest)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -191,6 +201,41 @@ jobs:
             MidoriSU-XX) apply_ksu_patch xx~1 ;;
           esac
 
+      - name: Add SUSFS
+        if: inputs.enable_susfs && inputs.ksu_variant != 'None'
+        working-directory: work/common
+        env:
+          SUSFS_COMMIT: ${{ inputs.susfs_commit }}
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          SUSFS_DIR="$GITHUB_WORKSPACE/work/susfs4ksu"
+          SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu"
+          git ls-remote "$SUSFS_REPO" >/dev/null 2>&1 || SUSFS_REPO="https://github.com/midori01/susfs4ksu"
+          git clone "$SUSFS_REPO" "$SUSFS_DIR"
+          git -C "$SUSFS_DIR" checkout "${SUSFS_COMMIT:-gki-android16-6.12}"
+          cp "$SUSFS_DIR"/kernel_patches/fs/* fs/
+          cp "$SUSFS_DIR"/kernel_patches/include/linux/* include/linux/
+          # TIF bit 33 is TIF_39BIT in this kernel
+          sed -i -E 's/^(#define TIF_PROC_UMOUNTED) 33$/\1 53/; s/^(#define TIF_PROC_NO_SU) 34$/\1 54/; s/^(#define TIF_PROC_UMOUNTED_FOR_ZYGOTE_NEXT) 35$/\1 55/' include/linux/susfs_def.h
+          [ "$(grep -cE '^#define TIF_PROC_[A-Z_]+ 5[345]$' include/linux/susfs_def.h)" -eq 3 ]
+          [ "$(grep -c '^#define TIF_' include/linux/susfs_def.h)" -eq 3 ]
+          # 0x2000000 is LOOKUP_NO_MAGICLINKS in this kernel
+          sed -i 's/^\(#define ND_FLAGS_LOOKUP_LAST\) 0x2000000$/\1 0x20000000/' include/linux/susfs_def.h
+          grep -q '^#define ND_FLAGS_LOOKUP_LAST 0x20000000$' include/linux/susfs_def.h
+          bash "$GITHUB_WORKSPACE/.github/scripts/susfs_deinlined.sh" "$GITHUB_WORKSPACE/.github/patches/50_add_susfs_in_gki-android17-6.18.patch"
+          patch --batch --forward --fuzz=0 -p1 < deinlined.patch
+          for object in namespace statfs susfs; do echo "CFLAGS_$object.o += -Wno-missing-prototypes" >> fs/Makefile; done
+          case "${{ inputs.ksu_variant }}" in
+            MidoriSU-KX) apply_ksu_patch kow ;;
+            MidoriSU-NX) apply_ksu_patch next ;;
+            MidoriSU-OX) apply_ksu_patch official ;;
+            MidoriSU-BK) apply_ksu_patch resuki ;;
+            MidoriSU-XX) apply_ksu_patch xx ;;
+          esac
+          SUSFS_URL="$SUSFS_REPO/commit/"
+          [[ "$SUSFS_REPO" != *gitlab.com* ]] || SUSFS_URL="$SUSFS_REPO/-/commit/"
+          record SUSFS "$SUSFS_DIR" "$SUSFS_URL" "$(sed -nE 's/^#define SUSFS_VERSION "(.*)"/\1/p' include/linux/susfs.h)"
+
       - name: Extract Prebuilt Kernel Config
         working-directory: work/common
         run: |
@@ -208,6 +253,7 @@ jobs:
           config_path: work/out/.config
           trusted_keys: ${{ github.workspace }}/work/prebuilt_modules.pem
           variant: ${{ inputs.ksu_variant }}
+          enable_susfs: ${{ inputs.enable_susfs }}
           midorisu_xx_hook_mode: ${{ inputs.midorisu_xx_hook_mode }}
           midorisu_bk_hook_mode: ${{ inputs.midorisu_bk_hook_mode }}
           ksu_debug: ${{ inputs.ksu_debug }}
