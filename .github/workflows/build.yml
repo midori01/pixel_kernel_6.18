@@ -89,6 +89,11 @@ on:
         required: true
         default: true
         type: boolean
+      use_unicode_fix:
+        description: 'Feature: Unicode Bypass Fix (CVE-2024-43093)'
+        required: true
+        default: true
+        type: boolean
       use_ccache:
         description: 'Build: Ccache Speedup'
         required: true
@@ -353,6 +358,13 @@ jobs:
           checkout_latest_tag https://github.com/soranerai/vpnhide_next_backend.git "$VPNHIDE_DIR"
           bash "$VPNHIDE_DIR/kpatch/scripts/apply.sh" . android17-6.18
           record "VPNHide Next" "$VPNHIDE_DIR" https://github.com/soranerai/vpnhide_next_backend/commit/ "$TAG"
+
+      - name: Fix Unicode Bypass
+        if: inputs.use_unicode_fix
+        working-directory: work/common
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          apply_patch unicode_bypass_fix 2
 
       - name: Add ADIOS I/O Scheduler
         if: inputs.use_adios
