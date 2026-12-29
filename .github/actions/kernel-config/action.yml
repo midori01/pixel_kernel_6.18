@@ -6,6 +6,14 @@ inputs:
     required: true
   trusted_keys:
     required: true
+  variant:
+    required: true
+  midorisu_xx_hook_mode:
+    required: true
+  midorisu_bk_hook_mode:
+    required: true
+  ksu_debug:
+    required: true
 
 runs:
   using: "composite"
@@ -28,4 +36,64 @@ runs:
         CONFIG_TMPFS_XATTR=y
         CONFIG_TMPFS_POSIX_ACL=y
         EOF
+
+        if [ "${{ inputs.variant }}" != None ]; then
+          cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_KSU=y
+        EOF
+        fi
+
+        if [ "${{ inputs.variant }}" = MidoriSU-XX ]; then
+          case "${{ inputs.midorisu_xx_hook_mode }}" in
+            manual)
+              cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED=y
+        CONFIG_KSU_HOSTSREDIRECT=y
+        # CONFIG_KSU_KPROBES_KSUD is not set
+        # CONFIG_KSU_HACK_ARM64_BRANCH_LINK is not set
+        # CONFIG_KSU_TAMPER_SYSCALL_TABLE is not set
+        EOF
+              ;;
+            'syscall table tampering')
+              cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED=y
+        CONFIG_KSU_HOSTSREDIRECT=y
+        CONFIG_KSU_TAMPER_SYSCALL_TABLE=y
+        # CONFIG_KSU_HACK_ARM64_BRANCH_LINK is not set
+        EOF
+              ;;
+            *)
+              cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED=y
+        CONFIG_KSU_HOSTSREDIRECT=y
+        CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y
+        # CONFIG_KSU_TAMPER_SYSCALL_TABLE is not set
+        EOF
+              ;;
+          esac
+        fi
+
+        if [ "${{ inputs.variant }}" = MidoriSU-BK ]; then
+          if [ "${{ inputs.midorisu_bk_hook_mode }}" = tracepoint ]; then
+            cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_KSU_TOOLKIT_SUPPORT=y
+        CONFIG_KSU_TRACEPOINT_HOOK=y
+        # CONFIG_KSU_MANUAL_HOOK is not set
+        EOF
+          else
+            cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_KSU_TOOLKIT_SUPPORT=y
+        CONFIG_KSU_MANUAL_HOOK=y
+        # CONFIG_KSU_TRACEPOINT_HOOK is not set
+        # CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set
+        # CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set
+        EOF
+          fi
+        fi
+
+        if [ "${{ inputs.variant }}" != None ] && [ "${{ inputs.ksu_debug }}" = true ]; then
+          cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_KSU_DEBUG=y
+        EOF
+        fi
 
