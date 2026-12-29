@@ -16,6 +16,8 @@ inputs:
     required: true
   ksu_debug:
     required: true
+  use_rekernel:
+    required: true
 
 runs:
   using: "composite"
@@ -104,6 +106,14 @@ runs:
         if [ "${{ inputs.variant }}" != None ] && [ "${{ inputs.ksu_debug }}" = true ]; then
           cat >> "$CONFIG_FILE" <<-'EOF'
         CONFIG_KSU_DEBUG=y
+        EOF
+        fi
+
+        if [ "${{ inputs.use_rekernel }}" = true ]; then
+          cat >> "$CONFIG_FILE" <<-'EOF'
+        CONFIG_REKERNEL=y
+        CONFIG_REKERNEL_NETWORK=y
+        CONFIG_REKERNEL_LEGACY_NETLINK=y
         EOF
         fi
 
