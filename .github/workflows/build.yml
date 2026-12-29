@@ -26,6 +26,11 @@ on:
           - 'branch link hijacking'
           - 'syscall table tampering'
           - 'manual'
+      midorisu_xx_kpatch_compat:
+        description: 'KernelSU: XX KPatch Compat'
+        required: true
+        default: false
+        type: boolean
       midorisu_bk_hook_mode:
         description: 'KernelSU: BK Hook Mode'
         required: true
@@ -237,6 +242,22 @@ jobs:
           SUSFS_URL="$SUSFS_REPO/commit/"
           [[ "$SUSFS_REPO" != *gitlab.com* ]] || SUSFS_URL="$SUSFS_REPO/-/commit/"
           record SUSFS "$SUSFS_DIR" "$SUSFS_URL" "$(sed -nE 's/^#define SUSFS_VERSION "(.*)"/\1/p' include/linux/susfs.h)"
+
+      - name: Add KPatch Compatibility
+        if: inputs.ksu_variant == 'MidoriSU-XX' && inputs.midorisu_xx_hook_mode == 'branch link hijacking' && inputs.midorisu_xx_kpatch_compat
+        working-directory: work/common
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          for name in kernelsu-xx-bl-execve-fallback kernelsu-xx-mirror-skip-foreign; do
+            FIX="$PATCHES/$name.patch"
+            if patch --batch -p1 -d KernelSU --forward --dry-run < "$FIX" > /dev/null 2>&1; then
+              patch --batch -p1 -d KernelSU --forward < "$FIX"
+            elif patch --batch -p1 -d KernelSU --reverse --dry-run < "$FIX" > /dev/null 2>&1; then
+              echo "$name already present in MidoriSU-XX, skipping."
+            else
+              fail "$name no longer applies to MidoriSU-XX"
+            fi
+          done
 
       - name: Add Manual Hooks
         if: >-
