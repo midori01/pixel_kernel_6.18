@@ -94,6 +94,11 @@ on:
         required: true
         default: true
         type: boolean
+      use_fuse_bpf_fix:
+        description: 'Feature: FUSE-BPF Leak Fix'
+        required: true
+        default: true
+        type: boolean
       use_ccache:
         description: 'Build: Ccache Speedup'
         required: true
@@ -365,6 +370,13 @@ jobs:
         run: |
           . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
           apply_patch unicode_bypass_fix 2
+
+      - name: Fix FUSE-BPF Leak
+        if: inputs.use_fuse_bpf_fix
+        working-directory: work/common
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          apply_patch fuse_bpf_lookup_revalidate
 
       - name: Add ADIOS I/O Scheduler
         if: inputs.use_adios
