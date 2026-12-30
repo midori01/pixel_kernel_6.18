@@ -85,7 +85,8 @@ def compatible(old, new):
 def main():
     old, new = Btf(sys.argv[1]).layouts(), Btf(sys.argv[2]).layouts()
     common = [k for k in old if k in new and k[1] not in PRIVATE]
-    changed = [k for k in common if not all(any(compatible(a, b) for b in new[k]) for a in old[k])]
+    changed = [k for k in common if not all(any(compatible(a, b) for b in new[k]) for a in old[k])
+               or not all(any(compatible(a, b) for a in old[k]) for b in new[k])]
     print(f"structures: {len(old)} prebuilt, {len(new)} built, {len(common)} in both")
     print(f"changed layouts: {len(changed)}")
     for kind, name in sorted(changed, key=lambda k: k[1])[:60]:

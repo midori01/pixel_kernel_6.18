@@ -1,6 +1,6 @@
 name: Build Kernel
 
-run-name: Kernel 6.18 - ${{ inputs.ksu_variant }}${{ inputs.ksu_debug && ' [DEBUG]' || '' }}
+run-name: Kernel 6.18 - ${{ inputs.ksu_variant }}${{ inputs.grapheneos_release && format(' ({0})', inputs.grapheneos_release) || '' }}${{ inputs.ksu_debug && ' [DEBUG]' || '' }}
 
 on:
   workflow_dispatch:
@@ -99,6 +99,11 @@ on:
         required: true
         default: true
         type: boolean
+      grapheneos_release:
+        description: 'Build: GrapheneOS Release (blank for latest)'
+        required: false
+        default: ''
+        type: string
       package_partitions:
         description: 'Build: Package Driver Partitions'
         required: true
@@ -133,17 +138,28 @@ on:
 permissions:
   contents: read
 
-env:
-  CONFIG: .github/config/rango.json
-
 defaults:
   run:
     shell: bash
 
 jobs:
+  sources:
+    name: Sources
+    permissions:
+      contents: write
+    uses: ./.github/workflows/sync-toolchain.yml
+    with:
+      release: ${{ inputs.grapheneos_release }}
+
   build:
+    name: Build
+    needs: sources
+    # Also when everything was mirrored before and the sync job was skipped
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    env:
+      CONFIG: ${{ needs.sources.outputs.config }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -151,8 +167,8 @@ jobs:
       - name: Load Config
         run: |
           mkdir -p work
-          jq -r 'to_entries[] | "CFG_\(.key | ascii_upcase)=\(.value)"' "$CONFIG" >> "$GITHUB_ENV"
-          echo "MIRROR_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$(jq -r .mirror_tag "$CONFIG")" >> "$GITHUB_ENV"
+          jq -r 'to_entries[] | "CFG_\(.key | ascii_upcase)=\(.value)"' <<< "$CONFIG" >> "$GITHUB_ENV"
+          echo "MIRROR_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$(jq -r .mirror_tag <<< "$CONFIG")" >> "$GITHUB_ENV"
 
       - name: Install Dependencies
         run: |
@@ -168,13 +184,17 @@ jobs:
             rm "work/$1.tar.gz"
           }
           pids=()
-          fetch clang "clang-$CFG_CLANG_VERSION.tar.gz" & pids+=($!)
-          fetch rust "rust-$CFG_RUST_VERSION.tar.gz" & pids+=($!)
-          fetch build-tools build-tools.tar.gz & pids+=($!)
-          fetch clang-tools clang-tools.tar.gz & pids+=($!)
+          fetch clang "clang-$CFG_CLANG_VERSION-${CFG_CLANG_COMMIT:0:12}.tar.gz" & pids+=($!)
+          fetch rust "rust-$CFG_RUST_VERSION-${CFG_RUST_COMMIT:0:12}.tar.gz" & pids+=($!)
+          fetch build-tools "build-tools-${CFG_BUILD_TOOLS_COMMIT:0:12}.tar.gz" & pids+=($!)
+          fetch clang-tools "clang-tools-${CFG_CLANG_TOOLS_COMMIT:0:12}.tar.gz" & pids+=($!)
           fetch common "kernel-${CFG_KERNEL_COMMIT:0:12}.tar.gz" & pids+=($!)
           fetch prebuilts "prebuilts-$CFG_DEVICE-$CFG_RELEASE.tar.gz" & pids+=($!)
+          fetch partitions "partitions-$CFG_DEVICE-$CFG_RELEASE.tar.gz" & pids+=($!)
           for pid in "${pids[@]}"; do wait "$pid"; done
+
+      - name: Check Driver Partitions
+        run: bash .github/scripts/check_partitions.sh work/partitions work/prebuilts
 
       - name: Setup Build Environment
         env:
@@ -190,7 +210,8 @@ jobs:
             echo "OUT=$work/out"
             echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
-            echo "CCACHE_COMPILERCHECK=string:$CFG_CLANG_VERSION"
+            # ccache does not see the structure randomization seed
+            echo "CCACHE_COMPILERCHECK=string:$CFG_CLANG_VERSION-$CFG_CLANG_COMMIT-$CFG_RANDSTRUCT_HASH"
             echo "CCACHE_MAXSIZE=2G"
             echo "CCACHE_KEY=ccache-$CFG_DEVICE-$CFG_RELEASE-$CFG_CLANG_VERSION"
             echo "ARCH=arm64"
@@ -238,6 +259,7 @@ jobs:
           sed -i 's/\bgcma_init\b/gcma_builtin_init/' mm/gcma.c
           grep -Fxq 'core_initcall(gcma_builtin_init);' mm/gcma.c
           . "$GITHUB_WORKSPACE/.github/scripts/lib.sh"
+          # Harmless once the prebuilt driver handles google,no-txdone itself
           apply_patch aoc_mailbox_no_ack
 
       - name: Add TCP BBRv3
@@ -531,9 +553,7 @@ jobs:
           image="$OUT/arch/arm64/boot/Image"
           strings "$image" > work/strings
           grep -m1 -E '^6\.18\.[0-9]+.* SMP .*RANDSTRUCT_' work/strings > work/vermagic
-          symvers="$OUT/Module.symvers"
-          [ -s "$symvers" ] || symvers="$OUT/vmlinux.symvers"
-          python3 .github/scripts/check_modules.py "$symvers" work/vermagic work/prebuilts | tee work/modules.log
+          python3 .github/scripts/check_modules.py "$OUT/vmlinux.symvers" work/vermagic work/prebuilts | tee work/modules.log
 
       - name: Check Structure Layouts
         id: layouts
@@ -558,17 +578,13 @@ jobs:
           ZIP_NAME="${{ inputs.ksu_variant == 'None' && 'NoKSU' || inputs.ksu_variant }}_Kernel-$CFG_KERNEL_VERSION-$CFG_DEVICE-$CFG_RELEASE${{ inputs.enable_susfs && inputs.ksu_variant != 'None' && '-SUSFS' || '' }}${{ inputs.use_droidspaces && '-DS' || '' }}${{ inputs.use_adios && '-ADIOS' || '' }}${{ inputs.use_nomount && '-NM' || '' }}${{ inputs.package_partitions && '-Full' || '' }}.zip"
           git clone --depth 1 --branch pixel-6.18 https://github.com/midori01/AnyKernel3 anykernel
           cp "$OUT/arch/arm64/boot/Image" anykernel/
-          archive="partitions-$CFG_DEVICE-$CFG_RELEASE.tar.gz"
-          aria2c -q -s16 -x16 -k1M --max-tries=10 --retry-wait=10 "$MIRROR_URL/$archive"
-          tar -I pigz -xf "$archive" -C anykernel
-          cp "$GITHUB_WORKSPACE/.github/config/$CFG_DEVICE.drivers" anykernel/drivers
-          grep -Fxq "release $CFG_RELEASE" anykernel/drivers
-          awk 'NF == 3 { print $3 "  " $1 ".img" }' anykernel/drivers > drivers.sha256
-          [ "$(wc -l < drivers.sha256)" -eq 4 ]
-          (cd anykernel && sha256sum -c ../drivers.sha256)
+          mv partitions/*.img anykernel/
           python3 "$GITHUB_WORKSPACE/.github/scripts/match_firmware_dtb.py" anykernel/vendor_kernel_boot.img
-          digest=$(sha256sum anykernel/vendor_kernel_boot.img | cut -d' ' -f1)
-          sed -i -E "s/^(vendor_kernel_boot [0-9]+) .*/\1 $digest/" anykernel/drivers
+          echo "release $CFG_RELEASE" > anykernel/drivers
+          for part in vendor_dlkm system_dlkm vendor_kernel_boot dtbo; do
+            digest=$(sha256sum "anykernel/$part.img" | cut -d' ' -f1)
+            echo "$part $(stat -c %s "anykernel/$part.img") $digest" >> anykernel/drivers
+          done
           echo "Image $(stat -c %s anykernel/Image) $(sha256sum anykernel/Image | cut -d' ' -f1)" >> anykernel/drivers
           [ "${{ inputs.package_partitions }}" = true ] || rm anykernel/*.img
           cd anykernel && rm -rf .git && zip -r9 "../$ZIP_NAME" *
