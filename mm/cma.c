@@ -27,6 +27,7 @@
 #include <linux/string_choices.h>
 #include <linux/log2.h>
 #include <linux/cma.h>
+#include <linux/gcma.h>
 #include <linux/highmem.h>
 #include <linux/io.h>
 #include <linux/kmemleak.h>
@@ -188,6 +189,15 @@ static void __init cma_activate_area(struct cma *cma)
 
 		WARN_ON_ONCE(!pfn_valid(cmr->base_pfn));
 
+		if (IS_ENABLED(CONFIG_GCMA) && cma->gcma) {
+			end_pfn = cmr->base_pfn + cmr->count;
+			if (early_pfn[r] < end_pfn &&
+			    register_gcma_area(cma->name, PFN_PHYS(early_pfn[r]),
+					       PFN_PHYS(end_pfn - early_pfn[r])))
+				goto cleanup;
+			continue;
+		}
+
 		for (pfn = early_pfn[r]; pfn < cmr->base_pfn + cmr->count;
 		     pfn += pageblock_nr_pages)
 			init_cma_reserved_pageblock(pfn_to_page(pfn));
@@ -246,7 +256,7 @@ void __init cma_reserve_pages_on_error(struct cma *cma)
 
 static int __init cma_new_area(const char *name, phys_addr_t size,
 			       unsigned int order_per_bit,
-			       struct cma **res_cma)
+			       struct cma **res_cma, bool gcma)
 {
 	struct cma *cma;
 
@@ -265,9 +275,11 @@ static int __init cma_new_area(const char *name, phys_addr_t size,
 	if (name)
 		strscpy(cma->name, name);
 	else
-		snprintf(cma->name, CMA_MAX_NAME, "cma%d", cma_area_count);
+		snprintf(cma->name, CMA_MAX_NAME,
+			 gcma ? "gcma%d" : "cma%d", cma_area_count);
 
 	cma->available_count = cma->count = size >> PAGE_SHIFT;
+	cma->gcma = gcma;
 	cma->order_per_bit = order_per_bit;
 	*res_cma = cma;
 	totalcma_pages += cma->count;
@@ -290,13 +302,14 @@ static void __init cma_drop_area(struct cma *cma)
  *        the area will be set to "cmaN", where N is a running counter of
  *        used areas.
  * @res_cma: Pointer to store the created cma region.
+ * @gcma: Keep the reserved pages in GCMA instead of the buddy allocator.
  *
  * This function creates custom contiguous area from already reserved memory.
  */
 int __init cma_init_reserved_mem(phys_addr_t base, phys_addr_t size,
 				 unsigned int order_per_bit,
 				 const char *name,
-				 struct cma **res_cma)
+				 struct cma **res_cma, bool gcma)
 {
 	struct cma *cma;
 	int ret;
@@ -318,7 +331,7 @@ int __init cma_init_reserved_mem(phys_addr_t base, phys_addr_t size,
 	if (!IS_ALIGNED(base | size, CMA_MIN_ALIGNMENT_BYTES))
 		return -EINVAL;
 
-	ret = cma_new_area(name, size, order_per_bit, &cma);
+	ret = cma_new_area(name, size, order_per_bit, &cma, gcma);
 	if (ret != 0)
 		return ret;
 
@@ -535,7 +548,7 @@ static int __init __cma_declare_contiguous_nid(phys_addr_t *basep,
 		kmemleak_ignore_phys(base);
 	}
 
-	ret = cma_init_reserved_mem(base, size, order_per_bit, name, res_cma);
+	ret = cma_init_reserved_mem(base, size, order_per_bit, name, res_cma, false);
 	if (ret) {
 		memblock_phys_free(base, size);
 		return ret;
@@ -599,7 +612,7 @@ int __init cma_declare_contiguous_multi(phys_addr_t total_size,
 	sizesum = 0;
 	failed = NULL;
 
-	ret = cma_new_area(name, total_size, order_per_bit, &cma);
+	ret = cma_new_area(name, total_size, order_per_bit, &cma, false);
 	if (ret != 0)
 		goto out;
 
@@ -785,13 +798,14 @@ int __init cma_declare_contiguous_nid(phys_addr_t base,
 
 static void cma_debug_show_areas(struct cma *cma)
 {
+	unsigned long flags;
 	unsigned long start, end;
 	unsigned long nr_part;
 	unsigned long nbits;
 	int r;
 	struct cma_memrange *cmr;
 
-	spin_lock_irq(&cma->lock);
+	spin_lock_irqsave(&cma->lock, flags);
 	pr_info("number of available pages: ");
 	for (r = 0; r < cma->nranges; r++) {
 		cmr = &cma->ranges[r];
@@ -807,7 +821,7 @@ static void cma_debug_show_areas(struct cma *cma)
 	}
 	pr_cont("=> %lu free of %lu total pages\n", cma->available_count,
 			cma->count);
-	spin_unlock_irq(&cma->lock);
+	spin_unlock_irqrestore(&cma->lock, flags);
 }
 
 static int cma_range_alloc(struct cma *cma, struct cma_memrange *cmr,
@@ -815,7 +829,7 @@ static int cma_range_alloc(struct cma *cma, struct cma_memrange *cmr,
 				struct page **pagep, gfp_t gfp)
 {
 	unsigned long bitmap_maxno, bitmap_no, bitmap_count;
-	unsigned long start, pfn, mask, offset;
+	unsigned long start, pfn, mask, offset, flags;
 	int ret = -EBUSY;
 	struct page *page = NULL;
 	int num_attempts = 0;
@@ -832,13 +846,13 @@ static int cma_range_alloc(struct cma *cma, struct cma_memrange *cmr,
 	trace_android_vh_cma_alloc_retry(cma->name, &max_retries);
 	for (start = 0; ; start = bitmap_no + mask + 1) {
 retry:
-		spin_lock_irq(&cma->lock);
+		spin_lock_irqsave(&cma->lock, flags);
 		/*
 		 * If the request is larger than the available number
 		 * of pages, stop right away.
 		 */
 		if (count > cma->available_count) {
-			spin_unlock_irq(&cma->lock);
+			spin_unlock_irqrestore(&cma->lock, flags);
 			break;
 		}
 		bitmap_no = bitmap_find_next_zero_area_off(cmr->bitmap,
@@ -850,8 +864,9 @@ retry:
 				offset, &bitmap_no, cma->android_vendor_data1);
 #endif
 		if (bitmap_no >= bitmap_maxno) {
-			if ((num_attempts < max_retries) && (ret == -EBUSY)) {
-				spin_unlock_irq(&cma->lock);
+			if (!cma->gcma && num_attempts < max_retries &&
+			    ret == -EBUSY) {
+				spin_unlock_irqrestore(&cma->lock, flags);
 
 				if (fatal_signal_pending(current) ||
 				    (gfp & __GFP_NORETRY))
@@ -870,7 +885,7 @@ retry:
 				num_attempts++;
 				goto retry;
 			} else {
-				spin_unlock_irq(&cma->lock);
+				spin_unlock_irqrestore(&cma->lock, flags);
 				break;
 			}
 		}
@@ -884,7 +899,7 @@ retry:
 		 * about these corner cases.
 		 */
 		if (!page_range_contiguous(page, count)) {
-			spin_unlock_irq(&cma->lock);
+			spin_unlock_irqrestore(&cma->lock, flags);
 			pr_warn_ratelimited("%s: %s: skipping incompatible area [0x%lx-0x%lx]",
 					    __func__, cma->name, pfn, pfn + count - 1);
 			continue;
@@ -897,7 +912,13 @@ retry:
 		 * our exclusive use. If the migration fails we will take the
 		 * lock again and unmark it.
 		 */
-		spin_unlock_irq(&cma->lock);
+		spin_unlock_irqrestore(&cma->lock, flags);
+
+		if (IS_ENABLED(CONFIG_GCMA) && cma->gcma) {
+			gcma_alloc_range_frozen(pfn, pfn + count - 1, gfp);
+			ret = 0;
+			break;
+		}
 
 		mutex_lock(&cma->alloc_mutex);
 		ret = alloc_contig_frozen_range(pfn, pfn + count, ACR_FLAGS_CMA, gfp);
@@ -927,12 +948,14 @@ static struct page *__cma_alloc_frozen(struct cma *cma,
 	int ret = -ENOMEM, r;
 	unsigned long i;
 	const char *name = cma ? cma->name : NULL;
-
-	if (WARN_ON_ONCE((gfp & GFP_KERNEL) == 0 ||
-		(gfp & ~(GFP_KERNEL|__GFP_COMP|__GFP_NOWARN|__GFP_NORETRY)) != 0))
-		return page;
+	gfp_t gfp_allowed;
 
 	if (!cma || !cma->count)
+		return page;
+
+	gfp_allowed = GFP_KERNEL | (cma->gcma ? GFP_ATOMIC : __GFP_COMP);
+	if (WARN_ON_ONCE(!(gfp & (gfp_allowed & ~__GFP_COMP)) ||
+			 (gfp & ~(gfp_allowed | __GFP_NOWARN | __GFP_NORETRY))))
 		return page;
 
 	pr_debug("%s(cma %p, name: %s, count %lu, align %d)\n", __func__,
@@ -1071,7 +1094,10 @@ static void __cma_release_frozen(struct cma *cma, struct cma_memrange *cmr,
 
 	pr_debug("%s(page %p, count %lu)\n", __func__, (void *)pages, count);
 
-	free_contig_frozen_range(pfn, count);
+	if (IS_ENABLED(CONFIG_GCMA) && cma->gcma)
+		gcma_free_range_frozen(pfn, pfn + count - 1);
+	else
+		free_contig_frozen_range(pfn, count);
 	cma_clear_bitmap(cma, cmr, pfn, count);
 	cma_sysfs_account_release_pages(cma, count);
 	trace_cma_release(cma->name, pfn, pages, count);

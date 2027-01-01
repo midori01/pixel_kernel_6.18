@@ -545,6 +545,7 @@ static int __init rmem_cma_fixup(unsigned long node, phys_addr_t base,
 static int __init rmem_cma_setup(unsigned long node, struct reserved_mem *rmem)
 {
 	bool default_cma = of_get_flat_dt_prop(node, "linux,cma-default", NULL);
+	bool gcma = of_get_flat_dt_prop(node, "guarantee", NULL);
 	struct cma *cma;
 	int ret;
 
@@ -557,7 +558,11 @@ static int __init rmem_cma_setup(unsigned long node, struct reserved_mem *rmem)
 		return -EINVAL;
 	}
 
-	ret = cma_init_reserved_mem(rmem->base, rmem->size, 0, rmem->name, &cma);
+	if (gcma && !IS_ENABLED(CONFIG_GCMA))
+		return -EINVAL;
+
+	ret = cma_init_reserved_mem(rmem->base, rmem->size, 0, rmem->name,
+				    &cma, gcma);
 	if (ret) {
 		pr_err("Reserved memory: unable to setup CMA region\n");
 		return ret;
