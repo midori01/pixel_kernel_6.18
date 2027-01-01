@@ -256,5 +256,6 @@ source "drivers/resctrl/Kconfig"
 source "drivers/fgetpriority/Kconfig"
 
 source "drivers/rekernel/Kconfig"
+source "drivers/rekernel_x/Kconfig"
 
 endmenu

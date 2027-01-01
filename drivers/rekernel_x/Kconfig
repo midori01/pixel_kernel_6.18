@@ -1,0 +1,7 @@
+config REKERNEL_X
+	bool "Re:Kernel-X"
+	select ANDROID_BINDER_IPC
+	select ANDROID_BINDERFS
+	default n
+	help
+	  Build Re:Kernel-X as a built-in driver.
