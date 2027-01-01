@@ -286,6 +286,8 @@ device_build(
         intree_module("drivers/hwtracing/coresight/coresight-trbe.ko"),
         intree_module("drivers/hwtracing/coresight/coresight.ko"),
         intree_module("drivers/hwtracing/stm/stm_core.ko"),
+        intree_module("drivers/hwtracing/stm/stm_p_basic.ko"),
+        intree_module("drivers/hwtracing/stm/stm_p_sys-t.ko"),
         intree_module("drivers/i2c/i2c-dev.ko"),
         intree_module("drivers/spi/spi-loopback-test.ko"),
         intree_module("drivers/watchdog/softdog.ko"),

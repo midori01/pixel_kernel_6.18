@@ -23,6 +23,8 @@ LGA_MODULE_OUTS = [
     "drivers/hwtracing/coresight/coresight-tmc.ko",
     "drivers/hwtracing/coresight/coresight-trbe.ko",
     "drivers/hwtracing/stm/stm_core.ko",
+    "drivers/hwtracing/stm/stm_p_basic.ko",
+    "drivers/hwtracing/stm/stm_p_sys-t.ko",
     "drivers/i2c/i2c-dev.ko",
     "drivers/nvmem/at24.ko",
     "drivers/nvmem/nvmem-rmem.ko",
