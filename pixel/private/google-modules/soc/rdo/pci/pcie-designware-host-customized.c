@@ -533,7 +533,7 @@ int goog_pcie_msi_host_init(struct dw_pcie_rp *pp)
 	 * While we're extending some functionality, we still want the DWC driver to
 	 * think this is a standard iMSI-RX controller.
 	 */
-	pp->has_msi_ctrl = true;
+	pp->use_imsi_rx = true;
 
 	for (ctrl = 0; ctrl < MAX_MSI_CTRLS; ctrl++)
 		pp->irq_mask[ctrl] = ~0;

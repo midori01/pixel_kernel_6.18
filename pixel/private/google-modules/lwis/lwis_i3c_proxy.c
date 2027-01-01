@@ -60,7 +60,7 @@ static inline void release_xfer_context(struct lwis_device *lwis_dev, struct xfe
 	lwis_allocator_free(lwis_dev, context->buf);
 }
 
-static inline int get_xfers_len(struct i3c_priv_xfer *xfers, int nxfers)
+static inline int get_xfers_len(struct i3c_xfer *xfers, int nxfers)
 {
 	int i, total_len = 0;
 
@@ -71,7 +71,7 @@ static inline int get_xfers_len(struct i3c_priv_xfer *xfers, int nxfers)
 }
 
 static int setup_i3c_read(struct lwis_i2c_device *i3c_dev, uint64_t offset,
-			  struct xfer_context *context, struct i3c_priv_xfer *xfers)
+			  struct xfer_context *context, struct i3c_xfer *xfers)
 {
 	unsigned int offset_bits;
 	unsigned int offset_bytes;
@@ -112,7 +112,7 @@ static int setup_i3c_read(struct lwis_i2c_device *i3c_dev, uint64_t offset,
 }
 
 static int setup_i3c_write(struct lwis_i2c_device *i3c_dev, uint64_t offset, uint64_t value,
-			   struct xfer_context *context, struct i3c_priv_xfer *xfers)
+			   struct xfer_context *context, struct i3c_xfer *xfers)
 {
 	unsigned int offset_bits;
 	unsigned int offset_bytes;
@@ -165,7 +165,7 @@ static int setup_i3c_write(struct lwis_i2c_device *i3c_dev, uint64_t offset, uin
 
 static int setup_i3c_read_batch(struct lwis_i2c_device *i3c_dev, uint64_t offset, uint8_t *read_buf,
 				int read_buf_size, struct xfer_context *context,
-				struct i3c_priv_xfer *xfers)
+				struct i3c_xfer *xfers)
 {
 	unsigned int offset_bits;
 	unsigned int offset_bytes;
@@ -198,7 +198,7 @@ static int setup_i3c_read_batch(struct lwis_i2c_device *i3c_dev, uint64_t offset
 
 static int setup_i3c_write_batch(struct lwis_i2c_device *i3c_dev, uint64_t offset,
 				 uint8_t *write_buf, int write_buf_size,
-				 struct xfer_context *context, struct i3c_priv_xfer *xfers)
+				 struct xfer_context *context, struct i3c_xfer *xfers)
 {
 	unsigned int offset_bits;
 	unsigned int offset_bytes;
@@ -241,7 +241,7 @@ static int setup_i3c_write_batch(struct lwis_i2c_device *i3c_dev, uint64_t offse
 }
 
 static int setup_i3c_xfer(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry *entry,
-			  struct xfer_context *context, struct i3c_priv_xfer *xfers)
+			  struct xfer_context *context, struct i3c_xfer *xfers)
 {
 	if (entry->type == LWIS_IO_ENTRY_READ) {
 		return setup_i3c_read(i3c_dev, entry->rw.offset, context, xfers);
@@ -260,7 +260,7 @@ static int setup_i3c_xfer(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry 
 }
 
 static void parse_i3c_result(struct lwis_io_entry *entry, struct xfer_context *context,
-			     struct i3c_priv_xfer *xfers)
+			     struct i3c_xfer *xfers)
 {
 	if (entry->type == LWIS_IO_ENTRY_READ) {
 		/* for i3c_read, xfers[1].data.in = context->rbuf */
@@ -272,7 +272,7 @@ int lwis_i3c_io_entry_mod(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry 
 {
 	int ret;
 	uint64_t reg_value;
-	struct i3c_priv_xfer xfers[2];
+	struct i3c_xfer xfers[2];
 	struct xfer_context context = { .wbuf = { 0 }, .lwbuf = { 0 }, .rbuf = { 0 }, .buf = NULL };
 	char trace_name[LWIS_MAX_NAME_STRING_LEN];
 
@@ -289,7 +289,7 @@ int lwis_i3c_io_entry_mod(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry 
 
 	scnprintf(trace_name, LWIS_MAX_NAME_STRING_LEN, "i3c_mod_read_%s", i3c_dev->base_dev.name);
 	LWIS_ATRACE_FUNC_INT_BEGIN(&(i3c_dev->base_dev), trace_name, get_xfers_len(xfers, 2));
-	ret = i3c_device_do_priv_xfers(i3c_dev->i3c, xfers, 2);
+	ret = i3c_device_do_xfers(i3c_dev->i3c, xfers, 2, I3C_SDR);
 	LWIS_ATRACE_FUNC_INT_END(&(i3c_dev->base_dev), trace_name, get_xfers_len(xfers, 2));
 	if (ret)
 		return ret;
@@ -308,7 +308,7 @@ int lwis_i3c_io_entry_mod(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry 
 	/* Reuse xfer_context for modification write */
 	scnprintf(trace_name, LWIS_MAX_NAME_STRING_LEN, "i3c_mod_write_%s", i3c_dev->base_dev.name);
 	LWIS_ATRACE_FUNC_INT_BEGIN(&(i3c_dev->base_dev), trace_name, get_xfers_len(xfers, 1));
-	ret = i3c_device_do_priv_xfers(i3c_dev->i3c, xfers, 1);
+	ret = i3c_device_do_xfers(i3c_dev->i3c, xfers, 1, I3C_SDR);
 	LWIS_ATRACE_FUNC_INT_END(&(i3c_dev->base_dev), trace_name, get_xfers_len(xfers, 1));
 
 	return ret;
@@ -316,7 +316,7 @@ int lwis_i3c_io_entry_mod(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry 
 
 int lwis_i3c_io_entry_rw(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry *entry)
 {
-	struct i3c_priv_xfer xfers[2];
+	struct i3c_xfer xfers[2];
 	struct xfer_context context = { .wbuf = { 0 }, .lwbuf = { 0 }, .rbuf = { 0 }, .buf = NULL };
 	int ret, nxfers;
 	char trace_name[LWIS_MAX_NAME_STRING_LEN];
@@ -338,7 +338,7 @@ int lwis_i3c_io_entry_rw(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry *
 
 	scnprintf(trace_name, LWIS_MAX_NAME_STRING_LEN, "i3c_xfer_%s", i3c_dev->base_dev.name);
 	LWIS_ATRACE_FUNC_INT_BEGIN(&(i3c_dev->base_dev), trace_name, get_xfers_len(xfers, nxfers));
-	ret = i3c_device_do_priv_xfers(i3c_dev->i3c, xfers, nxfers);
+	ret = i3c_device_do_xfers(i3c_dev->i3c, xfers, nxfers, I3C_SDR);
 	LWIS_ATRACE_FUNC_INT_END(&(i3c_dev->base_dev), trace_name, get_xfers_len(xfers, nxfers));
 
 	parse_i3c_result(entry, &context, xfers);
@@ -350,7 +350,7 @@ int lwis_i3c_io_entry_rw(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry *
 int lwis_i3c_io_entries_rw(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry *entries,
 			   int entries_cnt)
 {
-	struct i3c_priv_xfer *xfers;
+	struct i3c_xfer *xfers;
 	struct xfer_context *contexts;
 	int ret = 0;
 	int nxfers;
@@ -365,12 +365,12 @@ int lwis_i3c_io_entries_rw(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry
 
 	nxfers = get_xfer_count(entries, entries_cnt);
 
-	xfers = lwis_allocator_allocate(&i3c_dev->base_dev, nxfers * sizeof(struct i3c_priv_xfer),
+	xfers = lwis_allocator_allocate(&i3c_dev->base_dev, nxfers * sizeof(struct i3c_xfer),
 					GFP_KERNEL);
 	if (!xfers)
 		return -ENOMEM;
-	/* It zeroes the members inside the i3c_priv_xfer struct */
-	memset(xfers, 0, nxfers * sizeof(struct i3c_priv_xfer));
+	/* It zeroes the members inside the i3c_xfer struct */
+	memset(xfers, 0, nxfers * sizeof(struct i3c_xfer));
 
 	contexts = lwis_allocator_allocate(&i3c_dev->base_dev,
 					   entries_cnt * sizeof(struct xfer_context), GFP_KERNEL);
@@ -391,7 +391,7 @@ int lwis_i3c_io_entries_rw(struct lwis_i2c_device *i3c_dev, struct lwis_io_entry
 
 	scnprintf(trace_name, LWIS_MAX_NAME_STRING_LEN, "i3c_xfer_%s", i3c_dev->base_dev.name);
 	LWIS_ATRACE_FUNC_INT_BEGIN(&(i3c_dev->base_dev), trace_name, get_xfers_len(xfers, nxfers));
-	ret = i3c_device_do_priv_xfers(i3c_dev->i3c, xfers, nxfers);
+	ret = i3c_device_do_xfers(i3c_dev->i3c, xfers, nxfers, I3C_SDR);
 	LWIS_ATRACE_FUNC_INT_END(&(i3c_dev->base_dev), trace_name, get_xfers_len(xfers, nxfers));
 
 	for (i = 0, xfers_cursor = 0; i < entries_cnt; ++i) {

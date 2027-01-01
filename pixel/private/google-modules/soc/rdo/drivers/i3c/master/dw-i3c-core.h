@@ -446,7 +446,7 @@ struct dw_i3c_i2c_dev_data {
 };
 
 union xfer_msgs {
-	const struct i3c_priv_xfer *i3c_msgs;
+	const struct i3c_xfer *i3c_msgs;
 	const struct i2c_msg *i2c_msgs;
 	const struct i3c_ccc_cmd *ccc_msg;
 };

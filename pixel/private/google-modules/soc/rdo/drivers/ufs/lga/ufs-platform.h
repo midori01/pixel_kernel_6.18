@@ -55,13 +55,11 @@
 #define REG_CQCFG 0x34
 #define IAGVLD BIT(8)
 #define IAG_MASK GENMASK(4, 0)
-#define REG_MCQIACR 0x8
 #define IACTH GENMASK(12, 8)
 #define CTR BIT(16)
 #define IAPWEN BIT(24)
 #define IAEN BIT(31)
 #define MAX_QUEUE_SUP GENMASK(7, 0)
-#define MCQ_IAG_EVENT_STATUS 0x200000
 
 /* Refer to go/pmic-regs */
 #define SEQ_BUCK11S_8_ADDR 0x1857

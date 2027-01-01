@@ -8,6 +8,7 @@
  */
 
 #include <core/ufs_trace_types.h>
+#include <core/ufshcd-priv.h>
 
 #if IS_ENABLED(CONFIG_UFS_PIXEL_READ_BOOST)
 #include <linux/string_choices.h>
@@ -19,10 +20,6 @@
 #include <ufs/ufshcd.h>
 
 #include <misc/sbbm.h>
-
-#ifndef HAVE_UFSHCD_RPM_GET_SYNC
-#include <drivers/ufs/core/ufshcd-priv.h>
-#endif
 
 #include "ufs-google-priv.h"
 #include "ufs-pixel-crypto.h"
@@ -170,10 +167,9 @@ static enum pixel_slowio_optype pixel_ufs_get_slowio_optype(u8 opcode)
 }
 
 static void pixel_ufs_log_slowio(struct ufs_hba *hba,
-		struct ufshcd_lrb *lrbp, s64 iotime_us)
+		struct scsi_cmnd *cmd, s64 iotime_us)
 {
 	struct pixel_ufs *ufs = to_pixel_ufs(hba);
-	struct scsi_cmnd *cmd = lrbp->cmd;
 	sector_t sector = ULONG_MAX;
 	u32 affected_bytes = UINT_MAX;
 	u8 opcode = 0xff;
@@ -185,7 +181,7 @@ static void pixel_ufs_log_slowio(struct ufs_hba *hba,
 	if (likely(iotime_us < ufs->slowio_min_us))
 		return;
 
-	if (cmd) {
+	if (ufshcd_is_scsi_cmd(cmd)) {
 		opcode = cmd->cmnd[0];
 		optype = pixel_ufs_get_slowio_optype(opcode);
 		if (optype < PIXEL_SLOWIO_OP_MAX) {
@@ -211,13 +207,12 @@ static void pixel_ufs_log_slowio(struct ufs_hba *hba,
 }
 
 /* classify request type on statistics by scsi command opcode*/
-static int pixel_ufs_get_cmd_type(struct ufshcd_lrb *lrbp,
+static int pixel_ufs_get_cmd_type(struct scsi_cmnd *cmd,
 				  enum req_type_stats *cmd_type)
 {
-	struct scsi_cmnd *cmd = lrbp->cmd;
 	u8 scsi_op_code;
 
-	if (!cmd)
+	if (!ufshcd_is_scsi_cmd(cmd))
 		return -EINVAL;
 
 	scsi_op_code = cmd->cmnd[0];
@@ -348,18 +343,19 @@ static inline void record_ufs_stats(struct ufs_hba *hba)
 	}
 }
 
-static void pixel_ufs_update_req_stats(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
+static void pixel_ufs_update_req_stats(struct ufs_hba *hba, struct scsi_cmnd *cmd)
 {
 	struct pixel_ufs *ufs = to_pixel_ufs(hba);
+	struct ufshcd_lrb *lrbp = scsi_cmd_priv(cmd);
 	struct pixel_req_stats *rst;
 	enum req_type_stats cmd_type;
 	u64 delta = (u64)ktime_us_delta(lrbp->compl_time_stamp,
 		lrbp->issue_time_stamp);
 
 	/* Log for slow I/O */
-	pixel_ufs_log_slowio(hba, lrbp, delta);
+	pixel_ufs_log_slowio(hba, cmd, delta);
 
-	if (pixel_ufs_get_cmd_type(lrbp, &cmd_type))
+	if (pixel_ufs_get_cmd_type(cmd, &cmd_type))
 		return;
 
 	/* Update request statistic if need */
@@ -424,14 +420,13 @@ static inline void __update_io_stats(struct ufs_hba *hba,
 }
 
 static void pixel_ufs_update_io_stats(struct ufs_hba *hba,
-		struct ufshcd_lrb *lrbp, bool is_start)
+		struct scsi_cmnd *cmd, bool is_start)
 {
-	struct scsi_cmnd *cmd = lrbp->cmd;
 	u32 affected_bytes;
 	bool is_write;
 	enum req_type_stats cmd_type;
 
-	if (pixel_ufs_get_cmd_type(lrbp, &cmd_type))
+	if (pixel_ufs_get_cmd_type(cmd, &cmd_type))
 		return;
 
 	if (cmd_type != REQ_TYPE_READ && cmd_type != REQ_TYPE_WRITE)
@@ -638,18 +633,18 @@ static void pixel_ufs_trace_fdeviceinit(struct ufs_hba *hba,
 }
 
 static void pixel_ufs_trace_upiu_cmd(struct ufs_hba *hba,
-		struct ufshcd_lrb *lrbp, bool is_start)
+		struct scsi_cmnd *cmd, bool is_start)
 {
 	u8 lun = 0, opcode = 0, idn = 0, tag = 0, group_id = 0;
 	enum pixel_event_type event = EVENT_UNDEF;
-	struct scsi_cmnd *cmd = lrbp->cmd;
+	struct ufshcd_lrb *lrbp = scsi_cmd_priv(cmd);
 	sector_t sector = 0;
 	int affected_bytes = 0;
 
 	lun = lrbp->lun;
-	tag = lrbp->task_tag;
+	tag = scsi_cmd_to_rq(cmd)->tag;
 
-	if (cmd) {
+	if (ufshcd_is_scsi_cmd(cmd)) {
 		event = (is_start) ? EVENT_SCSI_SEND : EVENT_SCSI_COMPL;
 		opcode = cmd->cmnd[0];
 		sector = blk_rq_pos(scsi_cmd_to_rq(cmd));
@@ -731,25 +726,25 @@ static void pixel_ufs_check_int_errors(void *data, struct ufs_hba *hba,
 }
 
 static void pixel_ufs_send_command(void *data, struct ufs_hba *hba,
-					struct ufshcd_lrb *lrbp)
+					struct scsi_cmnd *cmd)
 {
-	pixel_ufs_update_io_stats(hba, lrbp, true);
-	pixel_ufs_trace_upiu_cmd(hba, lrbp, true);
+	pixel_ufs_update_io_stats(hba, cmd, true);
+	pixel_ufs_trace_upiu_cmd(hba, cmd, true);
 }
 
 static void pixel_ufs_compl_command(void *data, struct ufs_hba *hba,
-					struct ufshcd_lrb *lrbp)
+					struct scsi_cmnd *cmd)
 {
-	pixel_ufs_update_io_stats(hba, lrbp, false);
-	pixel_ufs_update_req_stats(hba, lrbp);
-	pixel_ufs_trace_upiu_cmd(hba, lrbp, false);
+	pixel_ufs_update_io_stats(hba, cmd, false);
+	pixel_ufs_update_req_stats(hba, cmd);
+	pixel_ufs_trace_upiu_cmd(hba, cmd, false);
 }
 
 static void pixel_ufs_prepare_command(void *data, struct ufs_hba *hba,
-			struct request *rq, struct ufshcd_lrb *lrbp, int *err)
+			struct scsi_cmnd *cmd, int *err)
 {
 	struct pixel_ufs *ufs = to_pixel_ufs(hba);
-	struct scsi_cmnd *cmd = lrbp->cmd;
+	struct request *rq = scsi_cmd_to_rq(cmd);
 	u8 opcode;
 
 	*err = 0;

@@ -2151,7 +2151,7 @@ static void wait_for_xmitr(struct uart_8250_port *up, int bits)
 	wait_for_lsr(up, bits);
 
 	/* Wait up to 1s for flow control if necessary */
-	if (up->port.flags & UPF_CONS_FLOW) {
+	if (uart_console_hwflow_active(&up->port) && !up->canary) {
 		for (tmout = 1000000; tmout; tmout--) {
 			unsigned int msr = serial_in(up, UART_MSR);
 			up->msr_saved_flags |= msr & MSR_SAVE_FLAGS;
@@ -2908,6 +2908,9 @@ google_serial8250_do_set_termios(struct uart_port *port, struct ktermios *termio
 			serial_port_out(port, UART_FCR, UART_FCR_ENABLE_FIFO);
 		serial_port_out(port, UART_FCR, up->fcr);	/* set fcr */
 	}
+	if (uart_console(port) && !(port->rs485.flags & SER_RS485_ENABLED) &&
+	    (termios->c_cflag & CRTSCTS))
+		port->mctrl |= TIOCM_RTS;
 	serial8250_set_mctrl(port, port->mctrl);
 	uart_port_unlock_irqrestore(port, flags);
 	google_serial8250_rpm_put(up);
@@ -3024,6 +3027,7 @@ static int serial8250_request_std_resource(struct uart_8250_port *up)
 		if (!request_region(port->iobase, size, "serial"))
 			ret = -EBUSY;
 		break;
+	case UPIO_BUS:
 	case UPIO_UNKNOWN:
 		break;
 	}
@@ -3057,6 +3061,7 @@ static void serial8250_release_std_resource(struct uart_8250_port *up)
 	case UPIO_PORT:
 		release_region(port->iobase, size);
 		break;
+	case UPIO_BUS:
 	case UPIO_UNKNOWN:
 		break;
 	}
@@ -3458,7 +3463,7 @@ void google_serial8250_console_write(struct uart_8250_port *up, const char *s,
 		 * it regardless of the CTS state. Therefore, only use fifo
 		 * if we don't use control flow.
 		 */
-		!(up->port.flags & UPF_CONS_FLOW);
+		!uart_console_hwflow_active(port);
 
 	if (likely(use_fifo))
 		serial8250_console_fifo_write(up, s, count);
@@ -3528,6 +3533,8 @@ int google_serial8250_console_setup(struct uart_port *port, char *options, bool 
 	ret = uart_set_options(port, port->cons, baud, parity, bits, flow);
 	if (ret)
 		return ret;
+
+	uart_set_cons_flow_enabled(port, flow == 'r');
 
 	if (port->dev)
 		pm_runtime_get_sync(port->dev);

@@ -10,7 +10,6 @@
 #include <linux/firmware.h>
 #include <linux/log2.h>
 #include <linux/types.h>
-#include <linux/version.h>
 
 #include <linux/pcie_google_if.h>
 #include <trace/hooks/pci.h>
@@ -311,11 +310,7 @@ static void __iomem *google_pcie_other_conf_map_bus(struct pci_bus *bus,
 						    unsigned int devfn,
 						    int where)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 	struct dw_pcie_rp *pp = bus->sysdata;
-#else
-	struct pcie_port *pp = bus->sysdata;
-#endif
 	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
 	struct google_pcie *gpcie = dev_get_drvdata(pci->dev);
 	u64 limit_addr;
@@ -332,16 +327,12 @@ static void __iomem *google_pcie_other_conf_map_bus(struct pci_bus *bus,
 		goto atu_enabled;
 
 	if (pci_is_root_bus(bus->parent))
-		type = PCIE_ATU_TYPE_CFG0;
+		type = PCIE_TLP_TYPE_CFG0_RDWR;
 	else
-		type = PCIE_ATU_TYPE_CFG1;
+		type = PCIE_TLP_TYPE_CFG1_RDWR;
 
 	/* Setup 0th outbound ATU region for config transactions */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 	offset = PCIE_ATU_UNROLL_BASE(PCIE_ATU_REGION_DIR_OB, 0);
-#else
-	offset = PCIE_GET_ATU_OUTB_UNR_REG_OFFSET(0);
-#endif
 	dw_pcie_write(pci->atu_base + offset + PCIE_ATU_UNR_LOWER_BASE, 4,
 		      lower_32_bits(pp->cfg0_base));
 	dw_pcie_write(pci->atu_base + offset + PCIE_ATU_UNR_UPPER_BASE, 4,
@@ -519,11 +510,7 @@ static struct pci_ops google_child_pcie_ops = {
 	.write = google_pcie_wr_other_conf,
 };
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 static int google_pcie_host_init(struct dw_pcie_rp *pp)
-#else
-static int google_pcie_host_init(struct pcie_port *pp)
-#endif
 {
 	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
 	struct google_pcie *gpcie = dev_get_drvdata(pci->dev);
@@ -2320,11 +2307,7 @@ static int google_pcie_probe(struct platform_device *pdev)
 	struct resource *phy_sram_res;
 	struct resource *sii_res;
 	struct resource *top_res;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 	struct dw_pcie_rp *pp;
-#else
-	struct pcie_port *pp;
-#endif
 	int ret;
 	u32 l1_entrance_latency_us;
 	struct of_phandle_args pd_args, additional_parent_pd_args;
@@ -2540,15 +2523,7 @@ static int google_pcie_probe(struct platform_device *pdev)
 	}
 
 	of_property_read_u8(np, "google,link-timeout-ms", &gpcie->link_timeout_ms);
-	/*
-	 * we would like to skip the dw_pcie_wait_for_link() in the dw_pcie_host_init()
-	 * so we setup this bit to avoid waiting for the link up during the enumeration.
-	 */
-#ifdef DW_PCIE_CAP_USE_LINKUP_IRQ
-	dw_pcie_cap_set(pci, USE_LINKUP_IRQ);
-#else
 	pci->pp.use_linkup_irq = true;
-#endif
 	ret = dw_pcie_host_init(&pci->pp);
 	if (ret) {
 		dev_err(dev, "Failed to initialize host\n");
@@ -2911,11 +2886,7 @@ int google_pcie_inbound_atu_cfg(int ch_num,
 	pci = gpcie->pci;
 
 	/* Setup inbound ATU region for mem transactions */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 	offset = PCIE_ATU_UNROLL_BASE(PCIE_ATU_REGION_DIR_IB, atu_index);
-#else
-	offset = PCIE_GET_ATU_INB_UNR_REG_OFFSET(atu_index);
-#endif
 	dw_pcie_write(pci->atu_base + offset + PCIE_ATU_UNR_LOWER_BASE, 4,
 		      lower_32_bits(src_addr));
 	dw_pcie_write(pci->atu_base + offset + PCIE_ATU_UNR_UPPER_BASE, 4,
@@ -2928,7 +2899,7 @@ int google_pcie_inbound_atu_cfg(int ch_num,
 	dw_pcie_write(pci->atu_base + offset + PCIE_ATU_UNR_UPPER_TARGET, 4,
 		      upper_32_bits(dst_addr));
 	dw_pcie_write(pci->atu_base + offset + PCIE_ATU_UNR_REGION_CTRL1, 4,
-		      PCIE_ATU_TYPE_MEM);
+		      PCIE_TLP_TYPE_MEM_RDWR);
 	dw_pcie_write(pci->atu_base + offset + PCIE_ATU_UNR_REGION_CTRL2, 4,
 		      PCIE_ATU_ENABLE);
 

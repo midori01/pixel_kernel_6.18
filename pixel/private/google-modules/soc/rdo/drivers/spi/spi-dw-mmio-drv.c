@@ -481,7 +481,7 @@ static void spi_google_start_aoss_ssr(struct dw_spi_mmio *dwsmmio)
 
 	dwsmmio->lcm_virt_addr = ioremap(0xda34000, 0x4000);
 
-	spi_controller_suspend(dwsmmio->dws.host);
+	spi_controller_suspend(dwsmmio->dws.ctlr);
 	pm_runtime_force_suspend(dwsmmio->dev);
 }
 
@@ -490,7 +490,7 @@ static void spi_google_finish_aoss_ssr(struct dw_spi_mmio *dwsmmio)
 	dev_info(dwsmmio->dev, "Finishing AOSS SSR\n");
 
 	pm_runtime_force_resume(dwsmmio->dev);
-	spi_controller_resume(dwsmmio->dws.host);
+	spi_controller_resume(dwsmmio->dws.ctlr);
 }
 
 static int aoss_ssr_read(void *data, u64 *val)
@@ -590,7 +590,7 @@ static void spi_google_aoss_ssr_work_fn(struct work_struct *work)
 {
 	struct dw_spi_mmio *dwsmmio = container_of(work, struct dw_spi_mmio, aoss_ssr_work.work);
 
-	dev_warn(&dwsmmio->dws.host->dev, "AOSS_SSR_ONLINE timeout. AOSS SSR %s\n",
+	dev_warn(&dwsmmio->dws.ctlr->dev, "AOSS_SSR_ONLINE timeout. AOSS SSR %s\n",
 		 dwsmmio->aoss_ssr_started ? "active" : "inactive");
 	if (dwsmmio->aoss_ssr_started) {
 		spi_google_finish_aoss_ssr(dwsmmio);
@@ -605,7 +605,7 @@ static int aoss_ssr_notifier(struct notifier_block *notifier, unsigned long even
 
 	switch (event) {
 	case AOSS_SSR_PG_DOWN:
-		dev_info(&dwsmmio->dws.host->dev, "PG down. AOSS SSR %s\n",
+		dev_info(&dwsmmio->dws.ctlr->dev, "PG down. AOSS SSR %s\n",
 			 dwsmmio->aoss_ssr_started ? "active" : "inactive");
 		if (!dwsmmio->aoss_ssr_started) {
 			spi_google_start_aoss_ssr(dwsmmio);
@@ -615,7 +615,7 @@ static int aoss_ssr_notifier(struct notifier_block *notifier, unsigned long even
 				      msecs_to_jiffies(AOSS_SSR_ONLINE_TIMEOUT_MS));
 		break;
 	case AOSS_SSR_ONLINE:
-		dev_info(&dwsmmio->dws.host->dev, "Online. AOSS SSR %s\n",
+		dev_info(&dwsmmio->dws.ctlr->dev, "Online. AOSS SSR %s\n",
 			 dwsmmio->aoss_ssr_started ? "active" : "inactive");
 		cancel_delayed_work_sync(&dwsmmio->aoss_ssr_work);
 		if (dwsmmio->aoss_ssr_started) {
@@ -624,7 +624,7 @@ static int aoss_ssr_notifier(struct notifier_block *notifier, unsigned long even
 		}
 		break;
 	default:
-		dev_info(&dwsmmio->dws.host->dev, "don't care\n");
+		dev_info(&dwsmmio->dws.ctlr->dev, "don't care\n");
 		break;
 	}
 
@@ -711,7 +711,7 @@ static irqreturn_t dw_spi_transfer_handler(struct dw_spi *dws)
 	u16 irq_status = dw_readl(dws, DW_SPI_ISR);
 
 	if (dw_spi_check_status(dws, false)) {
-		spi_finalize_current_transfer(dws->host);
+		spi_finalize_current_transfer(dws->ctlr);
 		return IRQ_HANDLED;
 	}
 
@@ -725,7 +725,7 @@ static irqreturn_t dw_spi_transfer_handler(struct dw_spi *dws)
 	dw_reader(dws);
 	if (!dws->rx_len) {
 		dw_spi_mask_intr(dws, 0xff);
-		spi_finalize_current_transfer(dws->host);
+		spi_finalize_current_transfer(dws->ctlr);
 	} else if (dws->rx_len <= dw_readl(dws, DW_SPI_RXFTLR)) {
 		dw_writel(dws, DW_SPI_RXFTLR, dws->rx_len - 1);
 	}
@@ -834,7 +834,7 @@ static int goog_dw_spi_poll_transfer(struct dw_spi *dws,
 	} while (lp_cnt <= max_lp_cnt && dws->rx_len && atomic_read(&dwsmmio->alive));
 
 	if (dws->rx_len != 0) {
-		dev_err(&dws->host->dev,
+		dev_err(&dws->ctlr->dev,
 			"%s: fail to read entire rx buf! %u bytes left (xfer_len=%u bytes loop_iter=%llu)\n",
 			__func__, dws->rx_len * dws->n_bytes, transfer->len, lp_cnt);
 		return -EIO;
@@ -867,7 +867,7 @@ static int goog_dw_spi_transfer_one(struct spi_controller *host,
 
 	dw_spi_enable_chip(dws, 0);
 
-	dw_spi_update_config(dws, spi, &cfg);
+	dw_spi_update_config(dws, spi, &cfg, NULL);
 
 	transfer->effective_speed_hz = dws->current_freq;
 
@@ -941,11 +941,11 @@ static int goog_dw_spi_dma_wait(struct dw_spi_mmio *dwsmmio, struct dw_spi *dws,
 					 msecs_to_jiffies(ms));
 
 	if (ms == 0) {
-		dev_err(&dws->host->cur_msg->spi->dev,
+		dev_err(&dws->ctlr->cur_msg->spi->dev,
 			"DMA transaction timed out\n");
 		return -ETIMEDOUT;
 	} else if (!atomic_read(&dwsmmio->alive)) {
-		dev_err(&dws->host->cur_msg->spi->dev,
+		dev_err(&dws->ctlr->cur_msg->spi->dev,
 			"DMA xfer interrupted by AOSS SSR\n");
 		return -EIO;
 	}
@@ -1169,7 +1169,7 @@ static int goog_dw_spi_dma_wait_tx_done(struct dw_spi *dws,
 		goog_spi_delay_exec(dwsmmio, &delay, xfer);
 
 	if (retry < 0) {
-		dev_err(&dws->host->dev, "Tx hanged up\n");
+		dev_err(&dws->ctlr->dev, "Tx hanged up\n");
 		return -EIO;
 	}
 
@@ -1208,7 +1208,7 @@ static int goog_dw_spi_dma_wait_rx_done(struct dw_spi *dws)
 		goog_spi_delay_exec(dwsmmio, &delay, NULL);
 
 	if (retry < 0) {
-		dev_err(&dws->host->dev, "Rx hanged up\n");
+		dev_err(&dws->ctlr->dev, "Rx hanged up\n");
 		return -EIO;
 	}
 
@@ -1236,13 +1236,13 @@ static int goog_dw_spi_dma_transfer(struct dw_spi *dws, struct spi_transfer *xfe
 	if (ret)
 		return ret;
 
-	if (dws->host->cur_msg->status == -EINPROGRESS) {
+	if (dws->ctlr->cur_msg->status == -EINPROGRESS) {
 		ret = goog_dw_spi_dma_wait_tx_done(dws, xfer);
 		if (ret)
 			return ret;
 	}
 
-	if (xfer->rx_buf && dws->host->cur_msg->status == -EINPROGRESS)
+	if (xfer->rx_buf && dws->ctlr->cur_msg->status == -EINPROGRESS)
 		ret = goog_dw_spi_dma_wait_rx_done(dws);
 
 	return ret;
@@ -1435,7 +1435,7 @@ static int dw_spi_mmio_probe(struct platform_device *pdev)
 	pm_runtime_set_active(&pdev->dev);
 	pm_runtime_enable(&pdev->dev);
 
-	ret = dw_spi_add_host(&pdev->dev, dws);
+	ret = dw_spi_add_controller(&pdev->dev, dws);
 	if (ret)
 		goto out;
 
@@ -1443,14 +1443,14 @@ static int dw_spi_mmio_probe(struct platform_device *pdev)
 	 * dereference in __spi_unmap_msg if the first transfer mapping fails.
 	 * b/507193229
 	 */
-	if (dws->host) {
-		struct device *dma_dev = dws->host->dma_map_dev ?
-					 dws->host->dma_map_dev : dws->host->dev.parent;
-		dws->host->cur_rx_dma_dev = dma_dev;
-		dws->host->cur_tx_dma_dev = dma_dev;
+	if (dws->ctlr) {
+		struct device *dma_dev = dws->ctlr->dma_map_dev ?
+					 dws->ctlr->dma_map_dev : dws->ctlr->dev.parent;
+		dws->ctlr->cur_rx_dma_dev = dma_dev;
+		dws->ctlr->cur_tx_dma_dev = dma_dev;
 	}
 
-	if (dws->host->can_dma && dwsmmio->quirks & GOOGLE_SPI_OVERWRITE_DMA_TX_BURST) {
+	if (dws->ctlr->can_dma && dwsmmio->quirks & GOOGLE_SPI_OVERWRITE_DMA_TX_BURST) {
 		dws->txburst = dws->fifo_len / 2;
 		dw_writel(dws, DW_SPI_DMATDLR, dws->txburst);
 	}
@@ -1458,7 +1458,7 @@ static int dw_spi_mmio_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, dwsmmio);
 
 	/* Google callbacks instead of default ones */
-	dwsmmio->dws.host->transfer_one = goog_dw_spi_transfer_one;
+	dwsmmio->dws.ctlr->transfer_one = goog_dw_spi_transfer_one;
 	atomic_set(&dwsmmio->alive, 1);
 
 	if (of_property_read_bool(pdev->dev.of_node, "aoc-ssr-capable")) {
@@ -1493,7 +1493,7 @@ static void dw_spi_mmio_remove(struct platform_device *pdev)
 	debugfs_remove_recursive(dwsmmio->debugfs);
 	trace_spi_dw_mmio_remove(&pdev->dev);
 
-	dw_spi_remove_host(&dwsmmio->dws);
+	dw_spi_remove_controller(&dwsmmio->dws);
 	pm_runtime_disable(&pdev->dev);
 	pm_runtime_dont_use_autosuspend(&pdev->dev);
 	clk_disable_unprepare(dwsmmio->pclk);
@@ -1566,7 +1566,7 @@ static int dw_spi_mmio_runtime_resume(struct device *dev)
 	dw_spi_reset_chip(dws);
 	enable_irq(dws->irq);
 
-	if (dws->host->can_dma) {
+	if (dws->ctlr->can_dma) {
 		dw_writel(dws, DW_SPI_DMATDLR, dws->txburst);
 		dw_writel(dws, DW_SPI_DMARDLR, dws->rxburst - 1);
 	}
@@ -1584,7 +1584,7 @@ static int dw_spi_mmio_suspend(struct device *dev)
 	struct dw_spi *dws = &dwsmmio->dws;
 	int ret;
 
-	ret = spi_controller_suspend(dws->host);
+	ret = spi_controller_suspend(dws->ctlr);
 	if (ret)
 		return ret;
 
@@ -1601,7 +1601,7 @@ static int dw_spi_mmio_resume(struct device *dev)
 	if (ret)
 		return ret;
 
-	return spi_controller_resume(dws->host);
+	return spi_controller_resume(dws->ctlr);
 }
 #endif /* CONFIG_PM_SLEEP */
 

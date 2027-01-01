@@ -802,7 +802,7 @@ static void dw_i3c_master_dma_cleanup(struct dw_i3c_master *master, struct dw_i3
 {
 	struct dma_chan *chan;
 	enum dma_data_direction data_dir;
-	const struct i3c_priv_xfer *msg;
+	const struct i3c_xfer *msg;
 	size_t len;
 
 	if (!xfer || !xfer->using_dma) {
@@ -834,7 +834,7 @@ static int dw_i3c_master_start_dma_locked(struct dw_i3c_master *master, struct d
 	enum dma_data_direction data_dir;
 	enum dma_transfer_direction xfer_dir;
 	void *buf;
-	const struct i3c_priv_xfer *msg = xfer->msgs.i3c_msgs;
+	const struct i3c_xfer *msg = xfer->msgs.i3c_msgs;
 	u16 len = msg->len;
 
 	if (msg->rnw) {
@@ -1282,6 +1282,8 @@ static int dw_i3c_ccc_get(struct dw_i3c_master *master, struct i3c_ccc_cmd *ccc)
 	ret = xfer.ret;
 	if (RESPONSE_PORT_ERR_STATUS(xfer.ccc_resp) == RESPONSE_ERROR_IBA_NACK)
 		ccc->err = I3C_ERROR_M2;
+	if (!ret)
+		ccc->dests[0].payload.actual_len = RESPONSE_PORT_DATA_LEN(xfer.ccc_resp);
 
 	return ret;
 }
@@ -1462,7 +1464,7 @@ static bool dma_valid_buffer(const void *buf, u16 len, u32 threshold, u8 align)
 
 static bool can_xfer_dma(struct dw_i3c_master *master, struct dw_i3c_xfer *xfer)
 {
-	const struct i3c_priv_xfer *msg = xfer->msgs.i3c_msgs;
+	const struct i3c_xfer *msg = xfer->msgs.i3c_msgs;
 
 	/* Only private xfers for now! No CCCs or resps */
 	if (xfer->ncmds != 1 || !master->can_dma || xfer->type != XFER_TYPE_I3C)
@@ -1500,9 +1502,9 @@ static bool dw_i3c_wait_for_dma_completion(struct dw_i3c_master *master, struct 
 	return xfer->ret == -ETIMEDOUT;
 }
 
-static int dw_i3c_master_priv_xfers(struct i3c_dev_desc *dev,
-				    struct i3c_priv_xfer *i3c_xfers,
-				    int i3c_nxfers)
+static int dw_i3c_master_i3c_xfers(struct i3c_dev_desc *dev,
+				   struct i3c_xfer *i3c_xfers,
+				   int i3c_nxfers, enum i3c_xfer_mode mode)
 {
 	struct dw_i3c_i2c_dev_data *data = i3c_dev_get_master_data(dev);
 	struct i3c_master_controller *m = i3c_dev_get_master(dev);
@@ -2394,7 +2396,7 @@ static const struct i3c_master_controller_ops dw_mipi_i3c_ops = {
 	.do_daa = dw_i3c_master_daa,
 	.supports_ccc_cmd = dw_i3c_master_supports_ccc_cmd,
 	.send_ccc_cmd = dw_i3c_master_send_ccc_cmd,
-	.priv_xfers = dw_i3c_master_priv_xfers,
+	.i3c_xfers = dw_i3c_master_i3c_xfers,
 	.attach_i2c_dev = dw_i3c_master_attach_i2c_dev,
 	.detach_i2c_dev = dw_i3c_master_detach_i2c_dev,
 	.i2c_xfers = dw_i3c_master_i2c_xfers,
@@ -2409,7 +2411,7 @@ static const struct i3c_master_controller_ops dw_mipi_i3c_ibi_ops = {
 	.do_daa = dw_i3c_master_daa,
 	.supports_ccc_cmd = dw_i3c_master_supports_ccc_cmd,
 	.send_ccc_cmd = dw_i3c_master_send_ccc_cmd,
-	.priv_xfers = dw_i3c_master_priv_xfers,
+	.i3c_xfers = dw_i3c_master_i3c_xfers,
 	.attach_i2c_dev = dw_i3c_master_attach_i2c_dev,
 	.detach_i2c_dev = dw_i3c_master_detach_i2c_dev,
 	.i2c_xfers = dw_i3c_master_i2c_xfers,
