@@ -52,6 +52,7 @@
  *	Based upon Swansea University Computer Society NET3.039
  */
 
+#include <linux/vpnhide.h>
 #include <linux/bpf-cgroup.h>
 #include <linux/ethtool.h>
 #include <linux/mm.h>
@@ -1944,10 +1945,17 @@ int __sys_bind_socket(struct socket *sock, struct sockaddr_storage *address,
 
 	err = security_socket_bind(sock, (struct sockaddr *)address,
 				   addrlen);
-	if (!err)
+	if (!err) {
+#ifdef CONFIG_VPNHIDE
+		vpnhide_bind_pre(sock, (struct sockaddr *)address, addrlen);
+#endif
 		err = READ_ONCE(sock->ops)->bind(sock,
 						 (struct sockaddr_unsized *)address,
 						 addrlen);
+#ifdef CONFIG_VPNHIDE
+		vpnhide_bind_post(sock, err);
+#endif
+	}
 	return err;
 }
 
@@ -2000,6 +2008,9 @@ int __sys_listen_socket(struct socket *sock, int backlog)
 	err = security_socket_listen(sock, backlog);
 	if (!err)
 		err = READ_ONCE(sock->ops)->listen(sock, backlog);
+#ifdef CONFIG_VPNHIDE
+		vpnhide_listen_post(sock, err);
+#endif
 	return err;
 }
 
@@ -2176,6 +2187,22 @@ int __sys_connect(int fd, struct sockaddr __user *uservaddr, int addrlen)
 	CLASS(fd, f)(fd);
 	int ret;
 
+#ifdef CONFIG_VPNHIDE
+	{
+		struct fd _f = fdget(fd);
+		if (fd_file(_f)) {
+			struct socket *_sock = sock_from_file(fd_file(_f));
+			if (_sock) {
+				int _ret = 0;
+				if (vpnhide_connect(_sock, uservaddr, addrlen, &_ret)) {
+					fdput(_f);
+					return _ret;
+				}
+			}
+			fdput(_f);
+		}
+	}
+#endif
 	if (fd_empty(f))
 		return -EBADF;
 
@@ -2207,6 +2234,9 @@ int do_getsockname(struct socket *sock, int peer,
 	err = READ_ONCE(sock->ops)->getname(sock, (struct sockaddr *)&address, peer);
 	if (err < 0)
 		return err;
+#ifdef CONFIG_VPNHIDE
+	vpnhide_getname(sock, (struct sockaddr *)&address, peer, &err);
+#endif
 	/* "err" is actually length in this case */
 	return move_addr_to_user(&address, err, usockaddr, usockaddr_len);
 }
@@ -2422,6 +2452,13 @@ int __sys_setsockopt(int fd, int level, int optname, char __user *user_optval,
 	if (unlikely(!sock))
 		return -ENOTSOCK;
 
+#ifdef CONFIG_VPNHIDE
+	{
+		int _vret = vpnhide_setsockopt_sock(sock, level, optname, optval, optlen);
+		if (_vret)
+			return (_vret > 0) ? 0 : _vret;
+	}
+#endif
 	return do_sock_setsockopt(sock, compat, level, optname, optval, optlen);
 }
 
@@ -2534,8 +2571,13 @@ int __sys_getsockopt(int fd, int level, int optname, char __user *optval,
 	if (unlikely(!sock))
 		return -ENOTSOCK;
 
-	return do_sock_getsockopt(sock, in_compat_syscall(), level, optname,
-				 USER_SOCKPTR(optval), USER_SOCKPTR(optlen));
+	{
+		int _vh_err = do_sock_getsockopt(sock, in_compat_syscall(), level, optname, USER_SOCKPTR(optval), USER_SOCKPTR(optlen));
+	#ifdef CONFIG_VPNHIDE
+		vpnhide_getsockopt(sock, level, optname, optval, optlen, &_vh_err);
+	#endif
+		return _vh_err;
+	}
 }
 
 SYSCALL_DEFINE5(getsockopt, int, fd, int, level, int, optname,

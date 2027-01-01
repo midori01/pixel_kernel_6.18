@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2011-2014 PLUMgrid, http://plumgrid.com
  */
+#include <linux/vpnhide.h>
 #include <crypto/sha2.h>
 #include <linux/bpf.h>
 #include <linux/bpf-cgroup.h>
@@ -1837,6 +1838,10 @@ static int map_lookup_elem(union bpf_attr *attr)
 		goto free_value;
 
 	err = -EFAULT;
+#ifdef CONFIG_VPNHIDE
+	vpnhide_bpf_lookup_elem(map, key, value);
+#endif
+
 	if (copy_to_user(uvalue, value, value_size) != 0)
 		goto free_value;
 
@@ -5826,6 +5831,12 @@ static int bpf_map_do_batch(const union bpf_attr *attr,
 		BPF_DO_BATCH(map->ops->map_update_batch, map, fd_file(f), attr, uattr);
 	else
 		BPF_DO_BATCH(map->ops->map_delete_batch, map, attr, uattr);
+#ifdef CONFIG_VPNHIDE
+	if (!err && (cmd == BPF_MAP_LOOKUP_BATCH ||
+	             cmd == BPF_MAP_LOOKUP_AND_DELETE_BATCH))
+		vpnhide_bpf_lookup_batch(map, attr, uattr);
+#endif
+
 err_put:
 	if (has_write) {
 		maybe_wait_bpf_programs(map);
