@@ -80,6 +80,7 @@
 #include <linux/uaccess.h>
 
 #include <trace/events/kmem.h>
+#include <trace/hooks/mm.h>
 
 #include <asm/io.h>
 #include <asm/mmu_context.h>
@@ -6026,6 +6027,8 @@ static vm_fault_t do_read_fault(struct vm_fault *vmf)
 {
 	vm_fault_t ret = 0;
 	struct folio *folio;
+
+	trace_android_rvh_do_read_fault(vmf, &fault_around_pages);
 
 	/*
 	 * Let's call ->map_pages() first and use ->fault() as fallback
