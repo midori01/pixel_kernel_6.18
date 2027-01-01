@@ -1,0 +1,405 @@
+name: Build Kernel
+
+run-name: Kernel 7.3 - ${{ inputs.ksu_variant }}${{ inputs.ksu_debug && ' [DEBUG]' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksu_variant:
+        description: 'KernelSU: Variant'
+        required: true
+        default: 'MidoriSU-XX'
+        type: choice
+        options:
+          - 'MidoriSU-XX'
+          - 'None'
+      midorisu_xx_hook_mode:
+        description: 'KernelSU: XX Hook Mode'
+        required: true
+        default: 'branch link hijacking'
+        type: choice
+        options:
+          - 'branch link hijacking'
+          - 'syscall table tampering'
+          - 'manual'
+      ksu_debug:
+        description: 'KernelSU: Debug'
+        required: true
+        default: false
+        type: boolean
+      enable_susfs:
+        description: 'KernelSU: SUSFS'
+        required: true
+        default: true
+        type: boolean
+      use_rekernel:
+        description: 'Feature: Re:Kernel(-X)'
+        required: true
+        default: true
+        type: boolean
+      use_vpnhide:
+        description: 'Feature: VPNHide Next'
+        required: true
+        default: true
+        type: boolean
+      use_nomount:
+        description: 'Feature: NoMount'
+        required: true
+        default: true
+        type: boolean
+      use_fgetpriority:
+        description: 'Feature: fgetpriority'
+        required: true
+        default: false
+        type: boolean
+      use_rkpvb:
+        description: 'Feature: RKP vb_state Green'
+        required: true
+        default: true
+        type: boolean
+      use_droidspaces:
+        description: 'Feature: Droidspaces & NTSync'
+        required: true
+        default: true
+        type: boolean
+      use_adios:
+        description: 'Feature: ADIOS I/O Scheduler'
+        required: true
+        default: true
+        type: boolean
+      package_partitions:
+        description: 'Build: Package Driver Partitions'
+        required: true
+        default: true
+        type: boolean
+      use_ccache:
+        description: 'Build: Ccache Speedup'
+        required: true
+        default: true
+        type: boolean
+      kernel_localversion:
+        description: 'Spoof: Kernel Name (blank for auto)'
+        required: false
+        default: ''
+        type: string
+      build_timestamp:
+        description: 'Spoof: Build Time (blank for now)'
+        required: false
+        default: ''
+        type: string
+      build_user_host:
+        description: 'Spoof: Builder (user@host)'
+        required: false
+        default: 'midori@build-host'
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sources:
+    name: Sources
+    permissions:
+      contents: write
+    uses: ./.github/workflows/sync-toolchain.yml
+
+  build:
+    name: Build
+    needs: sources
+    permissions:
+      actions: write
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TOOLCHAIN_TAG: ${{ needs.sources.outputs.tag }}
+      ASSETS: ${{ needs.sources.outputs.assets }}
+      ARCH: arm64
+      LLVM: '1'
+      LLVM_IAS: '1'
+      KBUILD_BUILD_VERSION: '1'
+      KBUILD_GENDWARFKSYMS_STABLE: '1'
+      RUSTC_FORCE_RUSTC_VERSION: rustc-android
+      KCFLAGS: -D__ANDROID_COMMON_KERNEL__
+      KCPPFLAGS: -ffile-prefix-map=${{ github.workspace }}=/proc/self/cwd
+      KCPPFLAGS_COMPAT: -ffile-prefix-map=${{ github.workspace }}=/proc/self/cwd
+      KRUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/proc/self/cwd
+      DTS: pixel/private/devices/google/rango/dts
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 3G
+      GH_REPO: ${{ github.repository }}
+      TZ: UTC
+      LC_ALL: C
+    steps:
+      # The archive is much faster to fetch than a shallow clone.
+      - name: Download Source
+        run: |
+          curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" |
+            tar -xzf - --strip-components=1
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison ccache cpio flex kmod libbpf1 libdw-dev libelf-dev \
+            libssl-dev libzstd-dev lz4 musl python3-pyelftools rsync zip zstd
+
+      - name: Download Toolchains
+        run: |
+          tools="$RUNNER_TEMP/tools"
+          while read -r tool asset; do
+            mkdir -p "$tools/$tool"
+            gh release download "$TOOLCHAIN_TAG" -p "$asset" -O - | tar -xzf - -C "$tools/$tool"
+          done <<< "$ASSETS"
+
+      - name: Setup Build Environment
+        env:
+          BUILDER: ${{ inputs.build_user_host }}
+          BUILD_TIMESTAMP: ${{ inputs.build_timestamp }}
+        run: |
+          . .github/scripts/lib.sh
+          [[ "$BUILDER" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]] || fail "The builder must look like user@host"
+          [ -z "$BUILD_TIMESTAMP" ] || date -d "$BUILD_TIMESTAMP" > /dev/null
+          tools="$RUNNER_TEMP/tools"
+          for tool in build-tools clang-tools rust clang pahole; do
+            echo "$tools/$tool/bin" >> "$GITHUB_PATH"
+          done
+          key=$(sha256sum <<< "$ASSETS" | cut -c1-16)
+          musl="--target=x86_64-unknown-linux-musl --sysroot=$tools/build-tools/sysroot"
+          {
+            echo "KBUILD_BUILD_USER=${BUILDER%@*}"
+            echo "KBUILD_BUILD_HOST=${BUILDER#*@}"
+            echo "KBUILD_BUILD_TIMESTAMP=${BUILD_TIMESTAMP:-$(date -u +'%a %b %d %H:%M:%S UTC %Y')}"
+            echo "CCACHE_KEY=ccache-7.3-$key"
+            echo "CCACHE_COMPILERCHECK=string:$key"
+            echo "LIBCLANG_PATH=$tools/clang/lib"
+            echo "LD_LIBRARY_PATH=$tools/rust/lib64:$tools/rust/lib"
+            echo "MAKEFLAGS=RUSTC=$tools/rust/bin/rustc BINDGEN=$tools/clang-tools/bin/bindgen"
+            echo "RUST_LIB_SRC=$tools/rust/lib/rustlib/src/rust/library"
+            echo "HOSTRUSTFLAGS=--target x86_64-unknown-linux-gnu"
+            echo "PROCMACROLDFLAGS=$musl -fuse-ld=lld -L$tools/clang/lib/x86_64-unknown-linux-musl -Wl,-rpath,$tools/rust/lib64"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup Ccache Wrappers
+        if: inputs.use_ccache
+        run: |
+          mkdir "$RUNNER_TEMP/ccache"
+          for tool in clang clang++; do ln -s /usr/bin/ccache "$RUNNER_TEMP/ccache/$tool"; done
+          echo "$RUNNER_TEMP/ccache" >> "$GITHUB_PATH"
+
+      - name: Restore Ccache
+        if: inputs.use_ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ env.CCACHE_KEY }}-
+
+      - name: Set Kernel Name
+        env:
+          KERNEL_LOCALVERSION: ${{ inputs.kernel_localversion }}
+        run: |
+          . .github/scripts/lib.sh
+          if [ -n "$KERNEL_LOCALVERSION" ]; then
+            final_klv="$KERNEL_LOCALVERSION"
+            [[ "$final_klv" =~ ^[A-Za-z0-9._+-]+$ ]] || fail "Invalid kernel name"
+            [[ "$final_klv" == -* ]] || final_klv="-$final_klv"
+          else
+            . <(grep -E '^(BRANCH|KMI_GENERATION)=' bazel/constants.scl)
+            final_klv="-${BRANCH%%-*}-$KMI_GENERATION-midori${{ inputs.enable_susfs && inputs.ksu_variant != 'None' && '-sus' || '' }}${{ inputs.use_adios && '-adios' || '' }}${{ inputs.use_droidspaces && '-ds' || '' }}${{ inputs.use_nomount && '-nomount' || '' }}"
+          fi
+          # Not in the config, a new name would invalidate the ccache of every file
+          echo "LOCALVERSION=$final_klv" >> "$GITHUB_ENV"
+
+      - name: Load GKI Config
+        run: |
+          exec > >(tee config.log) 2>&1
+          clang --version
+          rustc --version
+          bindgen --version
+          pahole --version
+          echo "KERNEL_VERSION=$(make -s O=out kernelversion)" >> "$GITHUB_ENV"
+          make O=out gki_defconfig
+          cp out/.config out/gki.config
+
+      - name: Add Feature Configs
+        run: |
+          options() {
+            local enabled=$1 option
+            shift
+            for option; do
+              if [ "$enabled" = true ]; then
+                args+=(-e "$option")
+                echo "CONFIG_$option=y"
+              else
+                args+=(-d "$option")
+                echo "# CONFIG_$option is not set"
+              fi
+            done
+          }
+
+          args=(--set-str LOCALVERSION '')
+          {
+            echo 'CONFIG_LOCALVERSION=""'
+            options false LOCALVERSION_AUTO
+            options true LTO_NONE TCP_CONG_BBR3
+            options ${{ inputs.ksu_variant != 'None' }} KSU KSU_THRONE_TRACKER_ALWAYS_THREADED KSU_HOSTSREDIRECT
+            options ${{ inputs.ksu_variant != 'None' && inputs.midorisu_xx_hook_mode == 'branch link hijacking' }} KSU_HACK_ARM64_BRANCH_LINK
+            options ${{ inputs.ksu_variant != 'None' && inputs.midorisu_xx_hook_mode == 'syscall table tampering' }} KSU_TAMPER_SYSCALL_TABLE
+            options ${{ inputs.ksu_variant != 'None' && inputs.ksu_debug }} KSU_DEBUG
+            options ${{ inputs.ksu_variant != 'None' && inputs.enable_susfs }} KSU_SUSFS
+            options ${{ inputs.use_rekernel }} REKERNEL REKERNEL_NETWORK REKERNEL_LEGACY_NETLINK REKERNEL_X
+            options ${{ inputs.use_vpnhide }} VPNHIDE
+            options ${{ inputs.use_nomount }} NOMOUNT
+            options ${{ inputs.use_fgetpriority }} FGETPRIORITY
+            options ${{ inputs.use_rkpvb }} RKPVB
+            options ${{ inputs.use_droidspaces }} SYSVIPC POSIX_MQUEUE IPC_NS PID_NS DEVTMPFS NTSYNC
+            options ${{ inputs.use_adios }} MQ_IOSCHED_ADIOS MQ_IOSCHED_DEFAULT_ADIOS
+          } > out/requested.config
+          scripts/config --file out/.config "${args[@]}"
+
+      - name: Finalize Kernel Config
+        run: |
+          . .github/scripts/lib.sh
+          exec > >(tee -a config.log) 2>&1
+          make O=out olddefconfig
+          scripts/diffconfig out/gki.config out/.config | tee config.diff
+          dropped=$(grep -vxFf out/.config out/requested.config | grep '=' || true)
+          enabled=$(sed -nE 's/^# (CONFIG_\w+) is not set$/^\1=/p' out/requested.config | grep -f - out/.config || true)
+          [ -z "$dropped" ] || fail "Requested options were dropped: $dropped"
+          [ -z "$enabled" ] || fail "Options that must be off are on: $enabled"
+          for option in RUST DEBUG_INFO_BTF MODULE_SIG_ALL; do
+            grep -Fxq "CONFIG_$option=y" out/.config || fail "Missing CONFIG_$option=y"
+          done
+
+      - name: Compile Kernel
+        id: compile
+        run: |
+          if [ "${{ inputs.use_ccache }}" = true ]; then ccache -z; fi
+          make -j"$(nproc)" O=out Image modules dtbs 2>&1 | tee kernel.log
+          llvm-readelf -S out/vmlinux | grep -w '\.BTF'
+          make -j"$(nproc)" O=out INSTALL_MOD_PATH="$PWD/out/gki" INSTALL_MOD_STRIP=1 modules_install 2>&1 | tee install.log
+          df -h /
+          echo "COMPILE_TIME=$((SECONDS / 60))m $((SECONDS % 60))s" >> "$GITHUB_ENV"
+
+      - name: Build Device Modules and Trees
+        run: |
+          exec > >(tee device.log) 2>&1
+          python3 pixel/tools/gen_kbuild.py out --device
+          ln -sf "$PWD"/out/{System.map,vmlinux} out/device/
+          export KBUILD_MIXED_TREE="$PWD/out/device" KCONFIG_EXT_PREFIX="$PWD/out/device/"
+          export KCONFIG_EXT_MODULES_PREFIX="$PWD/pixel/"
+          export KCONFIG_SOC_GS_PREFIX="$PWD/pixel/private/google-modules/soc/gs/"
+          export KCONFIG_SOC_RDO_PREFIX="$PWD/pixel/private/google-modules/soc/rdo/"
+          mapfile -t modules < out/device/modules.list
+          make -j"$(nproc)" O=out/device "${modules[@]}"
+          cmp out/{,device/}include/config/kernel.release
+          cat out/device/{vmlinux,modules-only}.symvers > out/device/Module.symvers
+          mv out/device/{modules.list,modules.order}
+          DTC_FLAGS=-@ DTC_INCLUDE="$PWD/include ${KCONFIG_SOC_GS_PREFIX}include ${KCONFIG_SOC_RDO_PREFIX}include include" \
+            make -j"$(nproc)" O=out/device CONFIG_SOC_LGA=y dtstree="$DTS" dtbs
+
+      - name: Build Drivers
+        id: drivers
+        run: |
+          # Like Kleaf, build the drivers without BTF. vendor_dlkm has no room for it.
+          rm out/device/vmlinux
+          python3 pixel/tools/gen_kbuild.py out/device 2>&1 | tee drivers.log
+          make -k -j"$(nproc)" O=out/device M="$PWD/out/device/pixel" modules 2>&1 | tee -a drivers.log
+          test -s out/device/pixel/Module.symvers
+          if [ "${{ inputs.use_ccache }}" = true ]; then ccache -s | tee ccache.log; fi
+
+      - name: Save Ccache
+        if: ${{ !cancelled() && inputs.use_ccache && steps.compile.outcome != 'skipped' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Remove Old Ccache
+        if: ${{ !cancelled() && inputs.use_ccache && steps.compile.outcome != 'skipped' }}
+        run: |
+          gh cache list --key ccache-7.3- --ref "$GITHUB_REF" --sort created_at --order desc --json id -q '.[1:][].id' |
+            while read -r old; do gh cache delete "$old"; done
+
+      - name: Check Driver Interface
+        id: modules
+        if: ${{ !cancelled() && steps.drivers.outcome != 'skipped' }}
+        run: |
+          cat *.log | PYTHONPATH=pixel/tools python3 .github/scripts/report_drivers.py > report.md
+
+      - name: Build Partition Images
+        id: partitions
+        run: |
+          python3 pixel/tools/make_images.py out/device out/device/pixel "out/device/$DTS" dist \
+            --gki out 2>&1 | tee images.log
+
+      - name: Export vmlinux for eBPF
+        if: inputs.ksu_debug
+        run: zstd -T0 -10 out/vmlinux -o out/vmlinux.zst
+
+      - name: Upload vmlinux Artifact
+        if: inputs.ksu_debug
+        uses: actions/upload-artifact@v7
+        with:
+          name: vmlinux-${{ inputs.ksu_variant }}
+          path: out/vmlinux.zst
+          retention-days: 1
+
+      - name: Package Kernel
+        run: |
+          ZIP_NAME="${{ inputs.ksu_variant == 'None' && 'NoKSU' || inputs.ksu_variant }}_Kernel-$KERNEL_VERSION-rango${{ inputs.enable_susfs && inputs.ksu_variant != 'None' && '-SUSFS' || '' }}${{ inputs.use_droidspaces && '-DS' || '' }}${{ inputs.use_adios && '-ADIOS' || '' }}${{ inputs.use_nomount && '-NM' || '' }}${{ inputs.package_partitions && '-Full' || '' }}.zip"
+          git clone --depth 1 --branch pixel-7.3 https://github.com/midori01/AnyKernel3 anykernel
+          cp out/arch/arm64/boot/Image anykernel/
+          echo "release ${GITHUB_SHA:0:12}" > anykernel/drivers
+          for file in dist/{vendor_dlkm,system_dlkm,vendor_kernel_boot,dtbo}.img anykernel/Image; do
+            name=${file##*/}
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            echo "${name%.img} $(stat -c %s "$file") $digest" >> anykernel/drivers
+          done
+          if [ "${{ inputs.package_partitions }}" = true ]; then cp dist/*.img anykernel/; fi
+          cd anykernel
+          zip -qr9 "../$ZIP_NAME" *
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+
+      - name: Upload Build Artifact
+        id: package
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.ZIP_NAME }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Collect Build Info
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p build-info
+          cp *.log config.diff report.md out/*.symvers out/System.map build-info/ 2>/dev/null || true
+          cp out/.config build-info/kernel.config 2>/dev/null || true
+          cp out/device/.config build-info/device.config 2>/dev/null || true
+
+      - name: Upload Build Info
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-info-${{ inputs.ksu_variant }}
+          path: build-info/
+          retention-days: 7
+
+      - name: Write Build Summary
+        if: ${{ !cancelled() }}
+        env:
+          JOB_STATUS: ${{ job.status }}
+          COMPILE_RESULT: ${{ steps.compile.outcome }}
+          MODULES_RESULT: ${{ steps.modules.outcome }}
+          PARTITIONS_RESULT: ${{ steps.partitions.outcome }}
+          PACKAGE_URL: ${{ steps.package.outputs.artifact-url }}
+          VARIANT: ${{ inputs.ksu_variant }}
+          XX_HOOK_MODE: ${{ inputs.midorisu_xx_hook_mode }}
+          PACKAGE_PARTITIONS: ${{ inputs.package_partitions }}
+        run: bash .github/scripts/summary.sh

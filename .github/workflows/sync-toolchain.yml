@@ -1,0 +1,74 @@
+name: Sync Toolchain
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      tag:
+        description: Toolchain release
+        value: ${{ jobs.toolchain.outputs.tag }}
+      assets:
+        description: Pinned toolchain assets
+        value: ${{ jobs.toolchain.outputs.assets }}
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TOOLCHAIN_TAG: toolchain-7.3
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  toolchain:
+    name: Toolchain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ env.TOOLCHAIN_TAG }}
+      assets: ${{ steps.mirror.outputs.assets }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github
+            bazel
+
+      - name: Mirror Toolchain
+        id: mirror
+        run: |
+          python3 .github/scripts/resolve_toolchain.py > tools.txt
+          {
+            echo 'assets<<EOF'
+            cut -d' ' -f1,2 tools.txt
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+          gh release view "$TOOLCHAIN_TAG" > /dev/null 2>&1 || \
+            gh release create "$TOOLCHAIN_TAG" --prerelease --title "Toolchain 7.3" --notes "Pinned Android build tools." || \
+            gh release view "$TOOLCHAIN_TAG" > /dev/null
+          mirrored=$(gh release view "$TOOLCHAIN_TAG" --json assets -q '.assets[] | select(.state == "uploaded").name')
+          while read -r tool asset url sysroot; do
+            grep -Fxq "$asset" <<< "$mirrored" && continue
+            curl -fsSL --retry 5 --retry-all-errors -o "$asset" "$url"
+            if [ "$tool" = build-tools ]; then
+              mkdir -p tree/sysroot
+              tar -xzf "$asset" -C tree
+              curl -fsSL --retry 5 --retry-all-errors -o sysroot.tar.gz "$sysroot"
+              tar -xzf sysroot.tar.gz -C tree/sysroot
+              tar -czf "$asset" -C tree .
+            elif [ "$tool" = pahole ]; then
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq cmake libbpf-dev libdw-dev pkg-config
+              mkdir dwarves
+              tar -xzf "$asset" -C dwarves
+              cmake -S dwarves -B bin -DCMAKE_BUILD_TYPE=Release \
+                -DBUILD_SHARED_LIBS=OFF -DLIBBPF_EMBEDDED=OFF
+              cmake --build bin --target pahole -j"$(nproc)"
+              tar -czf "$asset" bin/pahole
+            fi
+            gh release upload "$TOOLCHAIN_TAG" "$asset" --clobber
+          done < tools.txt
