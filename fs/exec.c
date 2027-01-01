@@ -1906,6 +1906,13 @@ static int do_execveat_common(int fd, struct filename *filename,
 {
 	int retval;
 
+#if defined(CONFIG_KSU) && \
+    !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+    !defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK)
+	extern int ksu_handle_execveat(int *, struct filename **, void *, void *, int *);
+
+	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+#endif
 	/*
 	 * We move the actual failure in case of RLIMIT_NPROC excess from
 	 * set*uid() to execve() because too many poorly written programs

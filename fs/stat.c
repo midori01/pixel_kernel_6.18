@@ -539,6 +539,13 @@ SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
 	struct kstat stat;
 	int error;
 
+#if defined(CONFIG_KSU) && \
+    !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+    !defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK)
+	extern int ksu_handle_stat(int *, const char __user **, int *);
+
+	ksu_handle_stat(&dfd, &filename, &flag);
+#endif
 	error = vfs_fstatat(dfd, filename, &stat, flag);
 	if (unlikely(error))
 		return error;
@@ -549,6 +556,11 @@ SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
 
 SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)
 {
+#if defined(CONFIG_KSU) && \
+    !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+    !defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK)
+	extern void ksu_handle_newfstat_ret(unsigned int *, struct stat __user **);
+#endif
 	struct kstat stat;
 	int error;
 
@@ -556,7 +568,13 @@ SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)
 	if (unlikely(error))
 		return error;
 
-	return cp_new_stat(&stat, statbuf);
+	error = cp_new_stat(&stat, statbuf);
+#if defined(CONFIG_KSU) && \
+    !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+    !defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK)
+	ksu_handle_newfstat_ret(&fd, &statbuf);
+#endif
+	return error;
 }
 #endif
 
@@ -678,12 +696,21 @@ SYSCALL_DEFINE2(lstat64, const char __user *, filename,
 
 SYSCALL_DEFINE2(fstat64, unsigned long, fd, struct stat64 __user *, statbuf)
 {
+#if defined(CONFIG_KSU) && \
+    !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+    !defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK)
+	extern void ksu_handle_fstat64_ret(unsigned long *, struct stat64 __user **);
+#endif
 	struct kstat stat;
 	int error = vfs_fstat(fd, &stat);
 
 	if (!error)
 		error = cp_new_stat64(&stat, statbuf);
-
+#if defined(CONFIG_KSU) && \
+    !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+    !defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK)
+	ksu_handle_fstat64_ret(&fd, &statbuf);
+#endif
 	return error;
 }
 
@@ -693,6 +720,13 @@ SYSCALL_DEFINE4(fstatat64, int, dfd, const char __user *, filename,
 	struct kstat stat;
 	int error;
 
+#if defined(CONFIG_KSU) && \
+    !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && \
+    !defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK)
+	extern int ksu_handle_stat(int *, const char __user **, int *);
+
+	ksu_handle_stat(&dfd, &filename, &flag);
+#endif
 	error = vfs_fstatat(dfd, filename, &stat, flag);
 	if (error)
 		return error;
