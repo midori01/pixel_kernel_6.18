@@ -8,14 +8,7 @@ void rvh_alloc_workqueue_handler(void *unused, struct workqueue_struct *wq,
 				 unsigned int *flags, int *max_active)
 {
 	if (strcmp(wq->name, "kverityd") == 0) {
-		if (!wq->unbound_attrs) {
-			wq->unbound_attrs = alloc_workqueue_attrs();
-			if (!wq->unbound_attrs) {
-				pr_err("%s alloc_workqueue_attrs failed for: %s\n", __func__, wq->name);
-				return;
-			}
-		}
-		*flags |= (WQ_UNBOUND | WQ_HIGHPRI);
+		*flags = (*flags & ~WQ_PERCPU) | WQ_UNBOUND | WQ_HIGHPRI;
 		if (*max_active == 1)
 			*flags |= __WQ_ORDERED;
 	}

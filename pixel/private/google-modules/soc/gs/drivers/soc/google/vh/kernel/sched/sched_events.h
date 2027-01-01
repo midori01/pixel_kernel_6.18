@@ -12,17 +12,10 @@
 #define SPAN_SIZE		(__SPAN_SIZE > MAX_SPAN_SIZE ? MAX_SPAN_SIZE : __SPAN_SIZE)
 
 #include <linux/tracepoint.h>
-#include <linux/version.h>
 
-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5,6,0)
-#define RBL_LOAD_ENTRY		rbl_load
-#define RBL_LOAD_MEMBER		runnable_load_avg
-#define RBL_LOAD_STR		"rbl_load"
-#else
 #define RBL_LOAD_ENTRY		runnable
 #define RBL_LOAD_MEMBER		runnable_avg
 #define RBL_LOAD_STR		"runnable"
-#endif
 
 #if !defined(_SCHED_CPU_CANDIDATES)
 #define _SCHED_CPU_CANDIDATES

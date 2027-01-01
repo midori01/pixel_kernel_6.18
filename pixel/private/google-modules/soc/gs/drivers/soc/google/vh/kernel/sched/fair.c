@@ -158,66 +158,17 @@ static inline void update_load_add(struct load_weight *lw, unsigned long inc)
 	lw->inv_weight = 0;
 }
 
-#define for_each_sched_entity(se) \
-		for (; se; se = se->parent)
-
-#if IS_ENABLED(CONFIG_FAIR_GROUP_SCHED)
-static int cfs_rq_is_idle(struct cfs_rq *cfs_rq)
-{
-	return cfs_rq->idle > 0;
-}
-
-static int se_is_idle(struct sched_entity *se)
-{
-	if (entity_is_task(se))
-		return task_has_idle_policy(task_of(se));
-	return cfs_rq_is_idle(group_cfs_rq(se));
-}
-#else
-static int cfs_rq_is_idle(struct cfs_rq *cfs_rq)
-{
-	return 0;
-}
-
-static int se_is_idle(struct sched_entity *se)
-{
-	return 0;
-}
-#endif
-
 u64 sched_slice(struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
 	return sysctl_sched_base_slice;
 }
 
-void set_next_buddy(struct sched_entity *se)
+void set_next_buddy(struct rq *rq, struct sched_entity *se)
 {
-	for_each_sched_entity(se) {
-		if (SCHED_WARN_ON(!se->on_rq))
-			return;
-		if (se->sched_delayed)
-			return;
-		if (se_is_idle(se))
-			return;
-		cfs_rq_of(se)->next = se;
-	}
-}
-
-static void __clear_buddies_next(struct sched_entity *se)
-{
-	for_each_sched_entity(se) {
-		struct cfs_rq *cfs_rq = cfs_rq_of(se);
-		if (cfs_rq->next != se)
-			break;
-
-		cfs_rq->next = NULL;
-	}
-}
-
-static void clear_buddies(struct cfs_rq *cfs_rq, struct sched_entity *se)
-{
-	if (cfs_rq->next == se)
-		__clear_buddies_next(se);
+	if (SCHED_WARN_ON(!se->on_rq || se->sched_delayed))
+		return;
+	if (!task_has_idle_policy(task_of(se)))
+		rq->cfs.next = se;
 }
 
 static inline unsigned int
@@ -410,27 +361,6 @@ inline void uclamp_rq_dec_id(struct rq *rq, struct task_struct *p,
 	}
 }
 
-static void
-prio_changed_fair(struct rq *rq, struct task_struct *p, int oldprio)
-{
-	if (!task_on_rq_queued(p))
-		return;
-
-	if (rq->cfs.nr_queued == 1)
-		return;
-
-	/*
-	 * Reschedule if we are currently running on this runqueue and
-	 * our priority decreased, or if we are not currently running on
-	 * this runqueue and our priority is higher than the current's
-	 */
-	if (task_current_donor(rq, p)) {
-		if (p->prio > oldprio)
-			resched_curr(rq);
-	} else
-		wakeup_preempt(rq, p, 0);
-}
-
 static inline unsigned long cfs_rq_load_avg(struct cfs_rq *cfs_rq)
 {
 	return cfs_rq->avg.load_avg;
@@ -466,75 +396,6 @@ unsigned long cpu_util_cfs(int cpu)
 	unsigned long util = __cpu_util_cfs(cpu);
 
 	return min(util, arch_scale_cpu_capacity(cpu));
-}
-
-static inline s64 entity_key(struct cfs_rq *cfs_rq, struct sched_entity *se)
-{
-	return (s64)(se->vruntime - cfs_rq->zero_vruntime);
-}
-
-static int vruntime_eligible(struct cfs_rq *cfs_rq, u64 vruntime)
-{
-	struct sched_entity *curr = cfs_rq->curr;
-	s64 avg = cfs_rq->sum_w_vruntime;
-	long load = cfs_rq->sum_weight;
-
-	if (curr && curr->on_rq) {
-		unsigned long weight = scale_load_down(curr->load.weight);
-
-		avg += entity_key(cfs_rq, curr) * weight;
-		load += weight;
-	}
-
-	return avg >= (__int128)(s64)(vruntime - cfs_rq->zero_vruntime) * load;
-}
-
-int entity_eligible(struct cfs_rq *cfs_rq, struct sched_entity *se)
-{
-	return vruntime_eligible(cfs_rq, se->vruntime);
-}
-
-
-static inline bool entity_before(const struct sched_entity *a,
-				 const struct sched_entity *b)
-{
-	/*
-	 * Tiebreak on vruntime seems unnecessary since it can
-	 * hardly happen.
-	 */
-	return (s64)(a->deadline - b->deadline) < 0;
-}
-
-static inline bool do_preempt_short(struct cfs_rq *cfs_rq,
-				    struct sched_entity *pse, struct sched_entity *se)
-{
-	if (!sched_feat(PREEMPT_SHORT))
-		return false;
-
-	if (pse->slice >= se->slice)
-		return false;
-
-	if (!entity_eligible(cfs_rq, pse))
-		return false;
-
-	if (entity_before(pse, se))
-		return true;
-
-	if (!entity_eligible(cfs_rq, se))
-		return true;
-
-	return false;
-}
-
-static inline bool protect_slice(struct sched_entity *se)
-{
-	return (s64)(se->vruntime - se->vprot) < 0;
-}
-
-static inline void cancel_protect_slice(struct sched_entity *se)
-{
-	if (protect_slice(se))
-		se->vprot = se->vruntime;
 }
 
 /*****************************************************************************/
@@ -722,9 +583,9 @@ static inline void update_vendor_group_util(u64 now, struct cfs_rq *cfs_rq,
 	unsigned long removed_util, irqflags;
 	u32 divider;
 
-	if (cfs_rq->curr && entity_is_task(cfs_rq->curr))
-		curr_group = get_utilization_group(task_of(cfs_rq->curr),
-						   get_vendor_group(task_of(cfs_rq->curr)));
+	if (cfs_rq->h_curr && entity_is_task(cfs_rq->h_curr))
+		curr_group = get_utilization_group(task_of(cfs_rq->h_curr),
+						   get_vendor_group(task_of(cfs_rq->h_curr)));
 
 	sa = &vendor_cfs_util[UG_BG][cfs_rq->rq->cpu].avg;
 	if (vendor_cfs_util[UG_BG][cfs_rq->rq->cpu].util_removed) {
@@ -1031,7 +892,7 @@ static inline unsigned long get_group_util(int cpu, struct task_struct *p, unsig
 #else
 static unsigned long group_util_without(int cpu, struct task_struct *p, unsigned long max)
 {
-	unsigned long util = READ_ONCE(task_group(p)->cfs_rq[cpu]->avg.util_avg);
+	unsigned long util = READ_ONCE(tg_cfs_rq(task_group(p), cpu)->avg.util_avg);
 
 	if (cpu != task_cpu(p) || !READ_ONCE(p->se.avg.last_update_time))
 		goto out;
@@ -1592,7 +1453,7 @@ static void prio_changed(struct task_struct *p, int old_prio, int new_prio)
 	if (running)
 		set_next_task(rq, p);
 
-	prio_changed_fair(rq, p, old_prio);
+	p->sched_class->prio_changed(rq, p, old_prio);
 }
 
 void update_task_prio(struct task_struct *p, struct vendor_task_struct *vp, bool val, int prio)
@@ -2546,24 +2407,14 @@ void rvh_check_preempt_wakeup_fair_pixel_mod(void *data, struct rq *rq, struct t
 			bool *preempt, bool *nopreempt, int wake_flags, struct sched_entity *se,
 			struct sched_entity *pse)
 {
-	if (!entity_is_task(se) || !entity_is_task(pse))
-		return;
+	if (rq->cfs.next == pse)
+		rq->cfs.next = NULL;
 
-	/*
-	 * With NEXT_BUDDY enabled, pse could have been set next buddy already,
-	 * so clear it first to keep behavior sync.
-	 */
-	clear_buddies(cfs_rq_of(pse), pse);
-
-	if (((!get_preempt_wakeup(task_of(se)) && get_preempt_wakeup(task_of(pse))) ||
-	   (!get_adpf(task_of(se), true) && get_adpf(task_of(pse), true))) &&
-	   !pse->sched_delayed) {
-		set_next_buddy(pse);
-		cancel_protect_slice(se);
+	if ((!get_preempt_wakeup(task_of(se)) && get_preempt_wakeup(p)) ||
+	    (!get_adpf(task_of(se), true) && get_adpf(p, true))) {
+		set_next_buddy(rq, pse);
 		*preempt = true;
-		return;
 	}
-
 }
 
 void rvh_util_est_update_pixel_mod(void *data, struct cfs_rq *cfs_rq, struct task_struct *p,
@@ -3146,7 +2997,7 @@ void sched_newidle_balance_pixel_mod(void *data, struct rq *this_rq, struct rq_f
 	 * may release and reacquire this_rq lock based on address ordering.
 	 */
 	rq_unpin_lock(this_rq, rf);
-	rq_modified_clear(this_rq);
+	rq_modified_begin(this_rq, &fair_sched_class);
 
 	for_each_cpu(cpu, cpu_active_mask) {
 		if (cpu == this_cpu)
@@ -3399,11 +3250,6 @@ void rvh_dequeue_task_fair_pixel_mod(void *data, struct rq *rq, struct task_stru
 	 */
 	if (vp->iowait_boost == vrq->iowait_boost)
 		vrq->iowait_boost = 0;
-}
-
-void vh_sched_resume_end(void *data, void *unused)
-{
-	max_load_balance_interval = vh_sched_max_load_balance_interval;
 }
 
 static int find_target_cap(unsigned int freq, unsigned int cpu)

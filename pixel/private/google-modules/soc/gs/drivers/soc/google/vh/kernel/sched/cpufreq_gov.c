@@ -730,6 +730,12 @@ static unsigned int get_next_freq(struct sugov_policy *sg_policy,
 	return freq;
 }
 
+/* Ignore deferred servers for DVFS without changing their bandwidth accounting. */
+static inline unsigned long pixel_cpu_bw_dl(struct rq *rq)
+{
+	return rq->dl.dl_nr_running ? cpu_bw_dl(rq) : 0;
+}
+
 /*
  * This function computes an effective utilization for the given CPU, to be
  * used for frequency selection given the linear relation: f = u * f_max.
@@ -846,7 +852,7 @@ unsigned long schedutil_cpu_util_pixel_mod(int cpu, unsigned long util_cfs,
 	 * an interface. So, we only do the latter for now.
 	 */
 	if (type == FREQUENCY_UTIL)
-		util += cpu_bw_dl(rq);
+		util += pixel_cpu_bw_dl(rq);
 
 	return min(max, util);
 }
@@ -858,7 +864,7 @@ sugov_get_util(struct sugov_cpu *sg_cpu)
 	unsigned long max = arch_scale_cpu_capacity(sg_cpu->cpu);
 
 	sg_cpu->max = max;
-	sg_cpu->bw_dl = cpu_bw_dl(rq);
+	sg_cpu->bw_dl = pixel_cpu_bw_dl(rq);
 
 	sg_cpu->util = schedutil_cpu_util_pixel_mod(sg_cpu->cpu,
 			cpu_util_cfs_group_mod(sg_cpu->cpu), max, FREQUENCY_UTIL, NULL);
@@ -1037,7 +1043,7 @@ static inline bool sugov_cpu_is_busy(struct sugov_cpu *sg_cpu, u64 time) { retur
  */
 static inline void ignore_dl_rate_limit(struct sugov_cpu *sg_cpu)
 {
-	if (cpu_bw_dl(cpu_rq(sg_cpu->cpu)) > sg_cpu->bw_dl)
+	if (pixel_cpu_bw_dl(cpu_rq(sg_cpu->cpu)) > sg_cpu->bw_dl)
 		sg_cpu->sg_policy->limits_changed = true;
 }
 

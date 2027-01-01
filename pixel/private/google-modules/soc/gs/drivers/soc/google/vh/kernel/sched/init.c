@@ -18,7 +18,6 @@
 #include <trace/hooks/cgroup.h>
 #include <trace/hooks/dtask.h>
 #include <trace/hooks/sched.h>
-#include <trace/hooks/suspend.h>
 #include <trace/hooks/topology.h>
 #include <trace/hooks/cpufreq.h>
 #include <trace/hooks/futex.h>
@@ -125,7 +124,7 @@ static enum hrtimer_restart ptick(struct hrtimer *timer)
 	vh_scheduler_tick_pixel_mod_locked(rq);
 
 	/* Then check if we need to push any tasks */
-	if (fair_policy(rq->donor->policy))
+	if (rq->donor->sched_class == &fair_sched_class && fair_policy(rq->donor->policy))
 		check_pushable_task(rq->donor, rq);
 	rq_unlock(rq, &rf);
 
@@ -307,6 +306,7 @@ static int vh_sched_pm_notify(struct notifier_block *nb,
 		break;
 
 	case PM_POST_SUSPEND:
+		max_load_balance_interval = vh_sched_max_load_balance_interval;
 		in_suspend_resume = false;
 		break;
 	default:
@@ -375,7 +375,7 @@ static int vh_sched_init(void)
 	 */
 
 	REGISTER_TRACE_VH(dup_task_struct, vh_dup_task_struct_pixel_mod);
-	REGISTER_TRACE_VH(exit_check, vh_exit_check_pixel_mod);
+	REGISTER_TRACE_VH(lock_task_exit, vh_exit_check_pixel_mod);
 	REGISTER_TRACE_VH(free_task, vh_free_task_pixel_mod);
 	REGISTER_TRACE_VH(lock_task_fork, vh_lock_task_fork_pixel_mod);
 
@@ -394,7 +394,6 @@ static int vh_sched_init(void)
 	REGISTER_TRACE_RVH(enqueue_task, rvh_enqueue_task_pixel_mod);
 	REGISTER_TRACE_RVH(dequeue_task, rvh_dequeue_task_pixel_mod);
 	REGISTER_TRACE_RVH(after_enqueue_task, rvh_after_enqueue_task_pixel_mod);
-	REGISTER_TRACE_RVH(after_dequeue_task, rvh_after_dequeue_task_pixel_mod);
 	REGISTER_TRACE_RVH(can_migrate_task, rvh_can_migrate_task_pixel_mod);
 	REGISTER_TRACE_RVH(enqueue_task_fair, rvh_enqueue_task_fair_pixel_mod);
 	REGISTER_TRACE_RVH(dequeue_task_fair, rvh_dequeue_task_fair_pixel_mod);
@@ -479,7 +478,6 @@ static int vh_sched_init(void)
 	REGISTER_TRACE_RVH(util_fits_cpu, rvh_util_fits_cpu_pixel_mod);
 	REGISTER_TRACE_RVH(set_task_comm, rvh_set_task_comm_pixel_mod);
 	REGISTER_TRACE_RVH(alloc_workqueue, rvh_alloc_workqueue_handler);
-	REGISTER_TRACE_VH(resume_end, vh_sched_resume_end);
 	REGISTER_TRACE_RVH(try_to_wake_up_success, rvh_try_to_wake_up_success_pixel_mod);
 	REGISTER_TRACE_RVH(build_perf_domains, android_rvh_build_perf_domains_pixel_mod);
 	REGISTER_TRACE_RVH(task_fits_cpu, rvh_task_fits_cpu_pixel_mod);

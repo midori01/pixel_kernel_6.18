@@ -8,7 +8,7 @@
 
 #define WQ_NAME_LEN 32
 
-/* Minimal definition of workqueue_struct to access name and unbound_attrs */
+/* Minimal definition of workqueue_struct to access name */
 struct workqueue_struct {
 	struct list_head	pwqs;
 	struct list_head	list;
@@ -26,7 +26,7 @@ struct workqueue_struct {
 	int			min_active;
 	int			saved_max_active;
 	int			saved_min_active;
-	struct workqueue_attrs	*unbound_attrs;
+	struct workqueue_attrs	*attrs;
 	void			*dfl_pwq;
 #ifdef CONFIG_SYSFS
 	void			*wq_dev;

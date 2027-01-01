@@ -392,7 +392,7 @@ int __update_load_avg_mem_pressure(u64 now, struct cfs_rq *cfs_rq, struct sched_
 	if (unlikely(is_idle_task(p) || p->flags & PF_EXITING))
 		return 0;
 
-	if (___update_mem_pressure(now, se, cfs_rq->rq->cpu, !!se->on_rq, cfs_rq->curr == se)) {
+	if (___update_mem_pressure(now, se, cfs_rq->rq->cpu, !!se->on_rq, cfs_rq->h_curr == se)) {
 		___update_memory_pressure_avg(se);
 		trace_per_task_memory_pressure(task_of(se), get_mem_stall_pressure(task_of(se)),
 					       get_mem_access_pressure(task_of(se)));

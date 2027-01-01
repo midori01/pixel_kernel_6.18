@@ -437,7 +437,7 @@ DECLARE_PER_CPU(u64, dvfs_update_delay);
 
 extern struct uclamp_se uclamp_default[UCLAMP_CNT];
 
-void set_next_buddy(struct sched_entity *se);
+void set_next_buddy(struct rq *rq, struct sched_entity *se);
 
 static inline unsigned long task_util(struct task_struct *p)
 {
@@ -1393,16 +1393,10 @@ static inline bool apply_uclamp_filters(struct rq *rq, struct task_struct *p, in
 	return force_cpufreq_update;
 }
 
-void check_cancel_protect_slice(struct cfs_rq *cfs_rq, struct sched_entity *pse,
-				struct sched_entity *se);
-
 static inline void inc_adpf_counter(struct task_struct *p, struct rq *rq)
 {
 	struct vendor_rq_struct *vrq;
 	struct vendor_task_struct *vp = get_vendor_task_struct(p);
-
-	if (rt_task(p) || dl_task(p))
-		return;
 
 	vrq = get_vendor_rq_struct(rq);
 
@@ -1412,7 +1406,7 @@ static inline void inc_adpf_counter(struct task_struct *p, struct rq *rq)
 	 * Tell the scheduler that this tasks really wants to run next
 	 */
 	if (!p->se.sched_delayed)
-		set_next_buddy(&p->se);
+		set_next_buddy(rq, &p->se);
 
 	if (trace_clock_set_rate_enabled()) {
 		char trace_name[] = { 'a', 'd', 'p', 'f', '_', 'c', 'p', 'u', '0', '\0' };
@@ -1428,9 +1422,6 @@ static inline void dec_adpf_counter(struct task_struct *p, struct rq *rq)
 {
 	struct vendor_rq_struct *vrq = get_vendor_rq_struct(rq);
 	struct vendor_task_struct *vp = get_vendor_task_struct(p);
-
-	if (rt_task(p) || dl_task(p))
-		return;
 
 	/*
 	 * An enqueue could have happened before our dequeue hook was
@@ -1457,7 +1448,7 @@ static inline void update_adpf_counter(struct task_struct *p)
 
 	lockdep_assert_rq_held(task_rq(p));
 
-	if (task_on_rq_queued(p)) {
+	if (p->sched_class == &fair_sched_class && p->se.on_rq) {
 		if (vp->adpf_tracked && !get_adpf(p, true))
 			dec_adpf_counter(p, task_rq(p));
 		else if (!vp->adpf_tracked && get_adpf(p, true))
@@ -1513,7 +1504,7 @@ static inline void __update_util_est_invariance(struct rq *rq,
 	if (!sched_feat(UTIL_EST))
 		return;
 
-	if (!fair_policy(p->policy) && !idle_policy(p->policy))
+	if (p->sched_class != &fair_sched_class)
 		return;
 
 	rampup_multiplier = get_rampup_multiplier(p);
@@ -1656,8 +1647,6 @@ void rvh_enqueue_task_pixel_mod(void *data, struct rq *rq, struct task_struct *p
 void rvh_dequeue_task_pixel_mod(void *data, struct rq *rq, struct task_struct *p, int flags);
 void rvh_after_enqueue_task_pixel_mod(void *data, struct rq *rq, struct task_struct *p,
 				      int flags);
-void rvh_after_dequeue_task_pixel_mod(void *data, struct rq *rq, struct task_struct *p,
-				      int flags, bool *results);
 void rvh_enqueue_task_fair_pixel_mod(void *data, struct rq *rq, struct task_struct *p,
 				     int flags);
 void rvh_dequeue_task_fair_pixel_mod(void *data, struct rq *rq, struct task_struct *p,
@@ -1728,7 +1717,6 @@ int pmu_poll_init(void);
 #if IS_ENABLED(CONFIG_CAL_IF) || IS_ENABLED(CONFIG_GS_DOMAIN_IDLE)
 void set_cluster_enabled_cb(int cluster, int enabled);
 #endif
-void vh_sched_resume_end(void *data, void *unused);
 void rvh_set_task_comm_pixel_mod(void *data, struct task_struct *p, bool exec);
 void android_rvh_build_perf_domains_pixel_mod(void *data, bool *eas_check);
 void update_thermal_freq_cap(unsigned int cpu);

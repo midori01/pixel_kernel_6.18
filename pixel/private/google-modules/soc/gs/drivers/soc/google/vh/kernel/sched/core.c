@@ -377,9 +377,9 @@ void vh_sched_switch_pixel_mod(void *data, bool preempt, struct task_struct *pre
 		ptick_clear(rq);
 
 	if (static_key_enabled(&enable_ptick)) {
-		if (fair_policy(prev->policy))
+		if (prev->sched_class == &fair_sched_class && fair_policy(prev->policy))
 			fair_add_pushable_task(rq, prev);
-		if (fair_policy(next->policy)) {
+		if (next->sched_class == &fair_sched_class && fair_policy(next->policy)) {
 			fair_remove_pushable_task(rq, next);
 			fair_queue_pushable_tasks(rq);
 		}
@@ -459,22 +459,10 @@ void rvh_dequeue_task_pixel_mod(void *data, struct rq *rq, struct task_struct *p
 void rvh_after_enqueue_task_pixel_mod(void *data, struct rq *rq, struct task_struct *p,
 				      int flags)
 {
-	if (p->prio < MAX_RT_PRIO)
+	if (p->sched_class != &fair_sched_class)
 		return;
 
 	update_misfit_status(p, rq);
-}
-
-void rvh_after_dequeue_task_pixel_mod(void *data, struct rq *rq, struct task_struct *p,
-				      int flags, bool *results)
-{
-	if (!rq->dl.dl_nr_running) {
-		/*
-		 * Workaround upstream bug due to dl_server causing bw to
-		 * always be positive even if there are no dl tasks.
-		 */
-		rq->dl.running_bw = 0;
-	}
 }
 
 void rvh_set_cpus_allowed_by_task(void *data, const struct cpumask *cpu_valid_mask,
@@ -589,7 +577,7 @@ static void set_performance_inheritance(struct task_struct *p, struct task_struc
 	}
 
 	if (type == VI_RTMUTEX)
-		__task_rq_unlock(rq, &rf);
+		__task_rq_unlock(rq, p, &rf);
 	else
 		task_rq_unlock(rq, p, &rf);
 }
