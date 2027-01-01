@@ -205,6 +205,7 @@ filegroup(
         "gki/aarch64/symbols/db845c",
         "gki/aarch64/symbols/desktop",
         "gki/aarch64/symbols/kunit",
+        "gki/aarch64/symbols/pixel",
         "gki/aarch64/symbols/virtual_device",
     ],
     visibility = ["//visibility:public"],
@@ -1592,7 +1593,9 @@ ddk_headers(
         "drivers/thermal/thermal_debugfs.h",
         "drivers/thermal/thermal_netlink.h",
         "drivers/thermal/thermal_thresholds.h",
+        "drivers/ufs/core/ufs_trace_types.h",
         "drivers/ufs/core/ufshcd-crypto.h",
+        "drivers/ufs/core/ufshcd-priv.h",
         "drivers/ufs/host/ufshcd-pltfrm.h",
         "drivers/usb/dwc3/core.h",
         "sound/usb/card.h",
@@ -1718,6 +1721,7 @@ ddk_headers(
 ddk_headers(
     name = "all_headers_allowlist_exynos",
     hdrs = [
+        "drivers/android/binder/rust_binder.h",
         "drivers/android/binder_alloc.h",
         "drivers/android/binder_internal.h",
         "drivers/android/binder_trace.h",
