@@ -18,6 +18,9 @@
 /*
  * Used by vendor hooks to access Rust Binder data structures.
  */
+#ifdef CONFIG_ANDROID_BINDER_IPC
+const struct rust_binder_layout RUST_BINDER_LAYOUT = { };
+#endif
 EXPORT_SYMBOL_GPL(RUST_BINDER_LAYOUT);
 
 /*

@@ -7,6 +7,9 @@
 #define _TRACE_HOOK_BINDER_H
 #include <trace/hooks/vendor_hooks.h>
 struct binder_transaction;
+struct binder_transaction_data;
+struct hlist_head;
+struct mutex;
 struct task_struct;
 struct binder_thread;
 struct binder_proc;
@@ -27,6 +30,20 @@ DECLARE_HOOK(android_vh_binder_looper_exited,
 DECLARE_HOOK(android_vh_binder_before_restore_priority,
 	TP_PROTO(struct binder_transaction *t),
 	TP_ARGS(t));
+DECLARE_HOOK(android_vh_binder_alloc_new_buf_locked,
+	TP_PROTO(size_t size, size_t *free_async_space, int is_async, bool *should_fail),
+	TP_ARGS(size, free_async_space, is_async, should_fail));
+DECLARE_HOOK(android_vh_binder_preset,
+	TP_PROTO(struct hlist_head *hhead, struct mutex *lock, struct binder_proc *proc),
+	TP_ARGS(hhead, lock, proc));
+DECLARE_HOOK(android_vh_binder_reply,
+	TP_PROTO(struct binder_proc *target_proc, struct binder_proc *proc,
+		struct binder_thread *thread, struct binder_transaction_data *tr),
+	TP_ARGS(target_proc, proc, thread, tr));
+DECLARE_HOOK(android_vh_binder_trans,
+	TP_PROTO(struct binder_proc *target_proc, struct binder_proc *proc,
+		struct binder_thread *thread, struct binder_transaction_data *tr),
+	TP_ARGS(target_proc, proc, thread, tr));
 
 #endif /* _TRACE_HOOK_BINDER_H */
 #include <trace/define_trace.h>
