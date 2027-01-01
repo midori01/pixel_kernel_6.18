@@ -913,6 +913,10 @@ isolate_migratepages_range(struct compact_control *cc,
 
 struct cma;
 
+void gcma_alloc_range_frozen(unsigned long start_pfn, unsigned long end_pfn,
+			     gfp_t gfp);
+void gcma_free_range_frozen(unsigned long start_pfn, unsigned long end_pfn);
+
 #ifdef CONFIG_CMA
 bool cma_validate_zones(struct cma *cma);
 void *cma_reserve_early(struct cma *cma, unsigned long size);

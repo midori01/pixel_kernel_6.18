@@ -47,6 +47,13 @@ DECLARE_HOOK(android_vh_filemap_fault_start,
 	TP_PROTO(struct file *file, pgoff_t pgoff),
 	TP_ARGS(file, pgoff));
 
+DECLARE_HOOK(android_vh_gcma_cc_allow_nonworkingset,
+	TP_PROTO(bool *allow_nonworkingset),
+	TP_ARGS(allow_nonworkingset));
+DECLARE_HOOK(android_vh_gcma_cc_store_page_bypass,
+	TP_PROTO(bool *bypass),
+	TP_ARGS(bypass));
+
 DECLARE_HOOK(android_vh_get_page_wmark,
 	TP_PROTO(unsigned int alloc_flags, unsigned long *page_wmark),
 	TP_ARGS(alloc_flags, page_wmark));
