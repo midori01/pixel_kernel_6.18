@@ -18,6 +18,8 @@
 #include <net/netlink.h>
 #include <net/tcp.h>
 
+#include "tcp_bbr3_diag.h"
+
 static void tcp_diag_get_info(struct sock *sk, struct inet_diag_msg *r,
 			      void *_info)
 {
@@ -185,7 +187,7 @@ static size_t tcp_diag_get_aux_size(struct sock *sk, bool net_admin)
 		+ nla_total_size(sizeof(struct inet_diag_meminfo))
 		+ nla_total_size(SK_MEMINFO_VARS * sizeof(u32))
 		+ nla_total_size(TCP_CA_NAME_MAX)
-		+ nla_total_size(sizeof(struct tcpvegas_info))
+		+ nla_total_size(sizeof(union tcp_cc_info_buffer))
 		+ 64;
 }
 

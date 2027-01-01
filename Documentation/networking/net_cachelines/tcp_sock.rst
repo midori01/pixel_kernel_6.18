@@ -169,4 +169,5 @@ struct tcp_md5sig_info*       md5sig_info
 struct tcp_fastopen_request*  fastopen_req
 struct request_sock*          fastopen_rsk
 struct saved_syn*             saved_syn
+struct bbr3*                  bbr3                    read_mostly         read_mostly         tcp_bbr3_ca,bbr3_get_priv
 ============================= ======================= =================== =================== ==================================================================================================================================================================================================================

@@ -19,6 +19,8 @@
 #include <net/tcp_ecn.h>
 #include <trace/events/tcp.h>
 
+#include "tcp_bbr3.h"
+
 static DEFINE_SPINLOCK(tcp_cong_list_lock);
 static LIST_HEAD(tcp_cong_list);
 
@@ -261,6 +263,11 @@ static void tcp_reinit_congestion_control(struct sock *sk,
 		INET_ECN_xmit_ect_1_negotiation(sk);
 	else
 		INET_ECN_dontxmit(sk);
+
+	/* A connect callback can select BBR3 before route and ECN setup. */
+	if (IS_ENABLED(CONFIG_TCP_CONG_BBR3) && ca == &tcp_bbr3_cong_ops &&
+	    sk->sk_state == TCP_SYN_SENT)
+		return;
 
 	if (!((1 << sk->sk_state) & (TCPF_CLOSE | TCPF_LISTEN)))
 		tcp_init_congestion_control(sk);

@@ -53,6 +53,8 @@
 #include <trace/events/tcp.h>
 #include <trace/hooks/net.h>
 
+#include "tcp_bbr3.h"
+
 void noinline tcp_mstamp_refresh(struct tcp_sock *tp)
 {
 	tcp_mstamp_refresh_inline(tp);
@@ -369,6 +371,8 @@ static void tcp_ecn_send(struct sock *sk, struct sk_buff *skb,
 				th->cwr = 1;
 				skb_shinfo(skb)->gso_type |= SKB_GSO_TCP_ECN;
 			}
+		} else if ((tp->ecn_flags & TCP_ECN_ECT_PERMANENT) && tcp_bbr3_ca(sk)) {
+			INET_ECN_xmit(sk);
 		} else if (!tcp_ca_needs_ecn(sk)) {
 			/* ACK or retransmitted segment: clear ECT|CE */
 			INET_ECN_dontxmit(sk);
@@ -1504,6 +1508,10 @@ static void tcp_rate_skb_sent(struct sock *sk, struct sk_buff *skb)
 	TCP_SKB_CB(skb)->tx.delivered		= tp->delivered;
 	TCP_SKB_CB(skb)->tx.delivered_ce	= tp->delivered_ce;
 	TCP_SKB_CB(skb)->tx.is_app_limited	= tp->app_limited ? 1 : 0;
+#ifdef CONFIG_TCP_CONG_BBR3
+	skb->tcp_tx_lost = tp->lost;
+	skb->tcp_tx_in_flight = tcp_packets_in_flight(tp) + tcp_skb_pcount(skb);
+#endif
 }
 
 INDIRECT_CALLABLE_DECLARE(int ip_queue_xmit(struct sock *sk, struct sk_buff *skb, struct flowi *fl));
@@ -1926,6 +1934,13 @@ int tcp_fragment(struct sock *sk, enum tcp_queue tcp_queue,
 
 		if (diff)
 			tcp_adjust_pcount(sk, skb, diff);
+
+#ifdef CONFIG_TCP_CONG_BBR3
+		buff->tcp_tx_lost = skb->tcp_tx_lost;
+		skb->tcp_tx_in_flight -= min_t(u32, skb->tcp_tx_in_flight, old_factor);
+		skb->tcp_tx_in_flight += tcp_skb_pcount(skb);
+		buff->tcp_tx_in_flight = skb->tcp_tx_in_flight + tcp_skb_pcount(buff);
+#endif
 	}
 
 	/* Link BUFF into the send queue. */
@@ -3174,6 +3189,7 @@ static bool skb_still_in_host_queue(struct sock *sk,
  */
 void tcp_send_loss_probe(struct sock *sk)
 {
+	struct bbr3_ca *ca;
 	struct tcp_sock *tp = tcp_sk(sk);
 	struct sk_buff *skb;
 	int pcount;
@@ -3217,6 +3233,9 @@ void tcp_send_loss_probe(struct sock *sk)
 	if (WARN_ON(!skb || !tcp_skb_pcount(skb)))
 		goto rearm_timer;
 
+	ca = tcp_bbr3_ca(sk);
+	if (ca)
+		ca->tlp_orig_data_app_limited = TCP_SKB_CB(skb)->tx.is_app_limited;
 	if (__tcp_retransmit_skb(sk, skb, 1))
 		goto rearm_timer;
 
@@ -4099,7 +4118,13 @@ static void tcp_ca_dst_init(struct sock *sk, const struct dst_entry *dst)
 	rcu_read_lock();
 	ca = tcp_ca_find_key(ca_key);
 	if (likely(ca && bpf_try_module_get(ca, ca->owner))) {
-		bpf_module_put(icsk->icsk_ca_ops, icsk->icsk_ca_ops->owner);
+		if (IS_ENABLED(CONFIG_TCP_CONG_BBR3) && icsk->icsk_ca_initialized &&
+		    (ca == &tcp_bbr3_cong_ops || tcp_bbr3_ca(sk))) {
+			tcp_cleanup_congestion_control(sk);
+			memset(icsk->icsk_ca_priv, 0, sizeof(icsk->icsk_ca_priv));
+		} else {
+			bpf_module_put(icsk->icsk_ca_ops, icsk->icsk_ca_ops->owner);
+		}
 		icsk->icsk_ca_dst_locked = tcp_ca_dst_locked(dst);
 		WRITE_ONCE(icsk->icsk_ca_ops, ca);
 	}

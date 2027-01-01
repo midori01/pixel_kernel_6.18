@@ -290,6 +290,7 @@
 #include <trace/hooks/net.h>
 
 #include "../core/devmem.h"
+#include "tcp_bbr3_diag.h"
 
 /* Track pending CMSGs. */
 enum {
@@ -4220,6 +4221,23 @@ static void tcp_get_info_chrono_stats(const struct tcp_sock *tp,
 	info->tcpi_sndbuf_limited = stats[TCP_CHRONO_SNDBUF_LIMITED];
 }
 
+size_t tcp_get_cc_info(struct sock *sk, u32 ext, int *attr,
+		       union tcp_cc_info_buffer *info)
+{
+	const struct tcp_congestion_ops *ops;
+	size_t size = 0;
+
+	rcu_read_lock();
+	ops = READ_ONCE(inet_csk(sk)->icsk_ca_ops);
+	if (IS_ENABLED(CONFIG_TCP_CONG_BBR3) && ops == &tcp_bbr3_cong_ops)
+		size = tcp_bbr3_diag(sk, ext, attr, &info->bbr3);
+	else if (ops && ops->get_info)
+		size = ops->get_info(sk, ext, attr, &info->legacy);
+	rcu_read_unlock();
+	return size;
+}
+EXPORT_SYMBOL_GPL(tcp_get_cc_info);
+
 /* Return information about state of tcp endpoint in API format. */
 void tcp_get_info(struct sock *sk, struct tcp_info *info)
 {
@@ -4567,20 +4585,14 @@ int do_tcp_getsockopt(struct sock *sk, int level,
 		return 0;
 	}
 	case TCP_CC_INFO: {
-		const struct tcp_congestion_ops *ca_ops;
-		union tcp_cc_info info;
-		size_t sz = 0;
+		union tcp_cc_info_buffer info;
+		size_t sz;
 		int attr;
 
 		if (copy_from_sockptr(&len, optlen, sizeof(int)))
 			return -EFAULT;
 
-		rcu_read_lock();
-		ca_ops = READ_ONCE(icsk->icsk_ca_ops);
-		if (ca_ops && ca_ops->get_info)
-			sz = ca_ops->get_info(sk, ~0U, &attr, &info);
-		rcu_read_unlock();
-
+		sz = tcp_get_cc_info(sk, ~0U, &attr, &info);
 		len = min_t(unsigned int, len, sz);
 		if (copy_to_sockptr(optlen, &len, sizeof(int)))
 			return -EFAULT;

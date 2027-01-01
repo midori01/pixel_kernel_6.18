@@ -874,6 +874,8 @@ enum skb_tstamp_type {
  *	@network_header: Network layer header
  *	@mac_header: Link layer header
  *	@kcov_handle: KCOV remote handle for remote coverage collection
+ *	@tcp_tx_in_flight: TCP packets in flight at transmit time
+ *	@tcp_tx_lost: TCP packets marked lost by transmit time
  *	@tail: Tail pointer
  *	@end: End pointer
  *	@head: Head of buffer
@@ -1083,6 +1085,10 @@ struct sk_buff {
 	__u16			mac_header;
 
 	struct kcov_common_handle_id kcov_handle;
+#ifdef CONFIG_TCP_CONG_BBR3
+	u32			tcp_tx_in_flight;
+	u32			tcp_tx_lost;
+#endif
 
 	); /* end headers group */
 

@@ -531,6 +531,9 @@ struct tcp_sock {
 	struct request_sock __rcu *fastopen_rsk;
 	struct saved_syn *saved_syn;
 
+#ifdef CONFIG_TCP_CONG_BBR3
+	struct bbr3 __rcu *bbr3;
+#endif
 	ANDROID_OEM_DATA(1);
 };
 
