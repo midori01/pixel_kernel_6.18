@@ -323,6 +323,7 @@ def device_build(
         "makefile": "//common:Makefile",
         "defconfig": "//common:arch/arm64/configs/gki_defconfig",
         "post_defconfig_fragments": [target_defconfig_fragments],
+        "pahole": "//common:pahole",
     }
 
     kernel_build(
