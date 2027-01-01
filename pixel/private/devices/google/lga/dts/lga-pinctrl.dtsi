@@ -1545,15 +1545,13 @@
 		gpio-controller;
 		gpio-ranges = <&cpm_pinctrl 0 0 57>;
 		#gpio-cells = <2>;
-		gpio-reserved-ranges = <0 6>;
+		gpio-reserved-ranges = <0 8>;
 
 		sswrp-wakeup-capable;
 
 		interrupt-controller;
 		#interrupt-cells = <2>;
-		interrupts = <GIC_SPI 639 IRQ_TYPE_LEVEL_HIGH 0>, //XCPM_SPMI0_SCLK
-			     <GIC_SPI 638 IRQ_TYPE_LEVEL_HIGH 0>, //XCPM_SPMI0_SDATA
-			     <GIC_SPI 637 IRQ_TYPE_LEVEL_HIGH 0>, //XCPM_EINT_0
+		interrupts = <GIC_SPI 637 IRQ_TYPE_LEVEL_HIGH 0>, //XCPM_EINT_0
 			     <GIC_SPI 636 IRQ_TYPE_LEVEL_HIGH 0>, //XCPM_EINT_1
 			     <GIC_SPI 635 IRQ_TYPE_LEVEL_HIGH 0>, //XCPM_PRE_OCP_CPU0
 			     <GIC_SPI 634 IRQ_TYPE_LEVEL_HIGH 0>, //XCPM_SOFT_PRE_OCP_CPU0
@@ -1592,9 +1590,7 @@
 			     <GIC_SPI 601 IRQ_TYPE_LEVEL_HIGH 0>, //XCPM_EINT_15
 			     <GIC_SPI 600 IRQ_TYPE_LEVEL_HIGH 0>; //XCPM_EINT_16
 
-		irq-pad-mapping = <XCPM_SPMI0_SCLK>,
-				  <XCPM_SPMI0_SDATA>,
-				  <XCPM_EINT_0>,
+		irq-pad-mapping = <XCPM_EINT_0>,
 				  <XCPM_EINT_1>,
 				  <XCPM_PRE_OCP_CPU0>,
 				  <XCPM_SOFT_PRE_OCP_CPU0>,
