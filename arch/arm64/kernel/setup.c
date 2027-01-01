@@ -279,7 +279,7 @@ u64 cpu_logical_map(unsigned int cpu)
 }
 EXPORT_SYMBOL_GPL(cpu_logical_map);
 
-#define ANDROID_TASK_STRUCT_VENDOR_SIZE_MAX 512
+#define ANDROID_TASK_STRUCT_VENDOR_SIZE_MAX 1280
 
 static u8 android_init_task_vendor_data_pad[ANDROID_TASK_STRUCT_VENDOR_SIZE_MAX]
 	__aligned(L1_CACHE_BYTES);
