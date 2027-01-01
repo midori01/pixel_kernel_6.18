@@ -7,6 +7,7 @@
 #define DEBUG
 
 #include <drm/drm_modeset_lock.h>
+#include <drm/drm_print.h>
 
 #include "dptx.h"
 #include "clock_mng.h"

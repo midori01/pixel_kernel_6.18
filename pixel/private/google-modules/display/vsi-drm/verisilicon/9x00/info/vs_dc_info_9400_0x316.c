@@ -563,7 +563,7 @@ static const struct vs_display_info crtc_be_info[] = {
 	{
 		.name = "Out_ctrl0",
 		.id = HW_DISPLAY_0,
-		.color_formats = DRM_COLOR_FORMAT_RGB444,
+		.color_formats = BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444),
 		.max_width = 3840,
 		.max_height = 2160,
 		.min_scale = FRAC_16_16(1, 4), /* src << 16 / dst, means up scale max 4 times */
@@ -603,7 +603,7 @@ static const struct vs_display_info crtc_be_info[] = {
 	{
 		.name = "Out_ctrl1",
 		.id = HW_DISPLAY_1,
-		.color_formats = DRM_COLOR_FORMAT_RGB444,
+		.color_formats = BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444),
 		.max_width = 3840,
 		.max_height = 2160,
 		.min_scale = FRAC_16_16(1, 1),
@@ -641,8 +641,8 @@ static const struct vs_display_info crtc_be_info[] = {
 	{
 		.name = "Out_ctrl2",
 		.id = HW_DISPLAY_2,
-		.color_formats = DRM_COLOR_FORMAT_RGB444 | DRM_COLOR_FORMAT_YCBCR444 |
-				 DRM_COLOR_FORMAT_YCBCR422, /* TBD */
+		.color_formats = BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444) | BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444) |
+				 BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422), /* TBD */
 		.max_width = 7680,
 		.max_height = 4320,
 		.min_scale = FRAC_16_16(1, 1),
@@ -663,8 +663,8 @@ static const struct vs_display_info crtc_be_info[] = {
 	{
 		.name = "Out_ctrl3",
 		.id = HW_DISPLAY_3,
-		.color_formats = DRM_COLOR_FORMAT_RGB444 | DRM_COLOR_FORMAT_YCBCR444 |
-				 DRM_COLOR_FORMAT_YCBCR422, /* TBD */
+		.color_formats = BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444) | BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444) |
+				 BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422), /* TBD */
 		.max_width = 7680,
 		.max_height = 4320,
 		.min_scale = FRAC_16_16(1, 1),
@@ -684,8 +684,8 @@ static const struct vs_display_info crtc_be_info[] = {
 	{
 		.name = "Out_ctrl4",
 		.id = HW_DISPLAY_4,
-		.color_formats = DRM_COLOR_FORMAT_RGB444 | DRM_COLOR_FORMAT_YCBCR422 |
-				 DRM_COLOR_FORMAT_YCBCR420,
+		.color_formats = BIT(DRM_OUTPUT_COLOR_FORMAT_RGB444) | BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422) |
+				 BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420),
 		.max_width = 7680,
 		.max_height = 4320,
 		.min_scale = FRAC_16_16(1, 1),

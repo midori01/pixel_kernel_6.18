@@ -58,7 +58,7 @@ static void vs_recovery_handler(struct work_struct *work)
 	struct vs_crtc *vs_crtc = container_of(recovery, struct vs_crtc, recovery);
 	struct device *dev = vs_crtc->dev;
 	struct drm_modeset_acquire_ctx ctx;
-	struct drm_atomic_state *suspend_state;
+	struct drm_atomic_commit *suspend_state;
 	u32 recovery_srcs = atomic_xchg(&recovery->pending_recovery_srcs, 0);
 	int ret = 0;
 
@@ -70,7 +70,7 @@ static void vs_recovery_handler(struct work_struct *work)
 	suspend_state = vs_crtc_suspend(vs_crtc, &ctx);
 	if (!IS_ERR_OR_NULL(suspend_state)) {
 		ret = vs_crtc_resume(suspend_state, &ctx);
-		drm_atomic_state_put(suspend_state);
+		drm_atomic_commit_put(suspend_state);
 	} else {
 		dev_err(dev, "crtc[%s] failed to suspend state during recovery (%ld)\n",
 			vs_crtc->base.name, PTR_ERR(suspend_state));

@@ -7,7 +7,7 @@
 #include <linux/workqueue.h>
 #include <linux/hrtimer.h>
 #include <linux/mutex.h>
-#include "drivers/devfreq/governor.h"
+#include <linux/devfreq-governor.h>
 
 #include "dvfs_governor.h"
 

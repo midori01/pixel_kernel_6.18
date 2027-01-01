@@ -1565,7 +1565,7 @@ static int check_plane_scale(struct drm_plane_state *plane_state,
 			     const struct vs_plane_info *plane_info)
 {
 	struct drm_plane *plane = plane_state->plane;
-	struct drm_atomic_state *state = plane_state->state;
+	struct drm_atomic_commit *state = plane_state->state;
 	struct vs_plane_state *vs_plane_state = to_vs_plane_state(plane_state);
 	struct drm_framebuffer *fb = plane_state->fb;
 
@@ -1709,7 +1709,7 @@ static int check_y2r_changed(struct drm_plane_state *plane_state)
 {
 	struct device *dev = plane_state->plane->dev->dev;
 	struct drm_plane *plane = plane_state->plane;
-	struct drm_atomic_state *state = plane_state->state;
+	struct drm_atomic_commit *state = plane_state->state;
 	struct vs_plane_state *vs_plane_state = to_vs_plane_state(plane_state);
 	struct drm_plane_state *old_plane_state = NULL;
 	bool is_yuv = plane_state->fb->format->is_yuv;
@@ -2078,7 +2078,7 @@ static int vs_dc_check_plane(struct device *dev, struct vs_plane *plane,
 	if (plane_info->sbs)
 		sbs = vs_dc_drm_plane_property_get(vs_plane_state, "SBS", NULL);
 
-	crtc_state = drm_atomic_get_existing_crtc_state(state->state, crtc);
+	crtc_state = drm_atomic_get_new_crtc_state(state->state, crtc);
 	if (IS_ERR(crtc_state)) {
 		dev_err(dev, "%s: plane id %d has invalid crtc_state\n", __func__, plane->id);
 		return -EINVAL;
@@ -2328,7 +2328,7 @@ int dc_fe_power_put(struct device *dev, bool sync)
 		if (sync)
 			ret_tmp = pm_runtime_put_sync(dc->fe_dev[i]);
 		else
-			ret_tmp = pm_runtime_put(dc->fe_dev[i]);
+			ret_tmp = __pm_runtime_idle(dc->fe_dev[i], RPM_GET_PUT | RPM_ASYNC);
 
 		trace_disp_dc_fe_power_put(i, dc->fe_dev[i], sync, ret_tmp);
 

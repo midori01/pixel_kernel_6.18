@@ -14,7 +14,7 @@
 
 #define CRTC_KTHREAD_SCHED_PRIORITY 20
 
-static void g2d_commit_tail(struct drm_atomic_state *old_state)
+static void g2d_commit_tail(struct drm_atomic_commit *old_state)
 {
 	struct drm_device *dev = old_state->dev;
 	const struct drm_mode_config_helper_funcs *funcs;
@@ -32,10 +32,10 @@ static void g2d_commit_tail(struct drm_atomic_state *old_state)
 
 	drm_atomic_helper_commit_cleanup_done(old_state);
 
-	drm_atomic_state_put(old_state);
+	drm_atomic_commit_put(old_state);
 }
 
-static void g2d_wait_for_flip_done(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static void g2d_wait_for_flip_done(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	int ret = sc_check_frame_done(crtc);
 
@@ -44,7 +44,7 @@ static void g2d_wait_for_flip_done(struct drm_crtc *crtc, struct drm_atomic_stat
 }
 
 static void g2d_drm_atomic_helper_wait_for_flip_done(struct drm_device *dev,
-						     struct drm_atomic_state *old_state)
+						     struct drm_atomic_commit *old_state)
 {
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *new_crtc_state;
@@ -58,7 +58,7 @@ static void g2d_drm_atomic_helper_wait_for_flip_done(struct drm_device *dev,
 	}
 }
 
-void g2d_drm_atomic_helper_commit_tail_rpm(struct drm_atomic_state *old_state)
+void g2d_drm_atomic_helper_commit_tail_rpm(struct drm_atomic_commit *old_state)
 {
 	struct drm_device *dev = old_state->dev;
 
@@ -83,19 +83,19 @@ static void g2d_commit_kthread_work(struct kthread_work *work)
 {
 	struct g2d_crtc_state *g2d_crtc_state =
 		container_of(work, struct g2d_crtc_state, commit_work);
-	struct drm_atomic_state *state = g2d_crtc_state->base.state;
+	struct drm_atomic_commit *state = g2d_crtc_state->base.state;
 
 	g2d_commit_tail(state);
 }
 
 static void g2d_commit_work_struct(struct work_struct *work)
 {
-	struct drm_atomic_state *state = container_of(work, struct drm_atomic_state, commit_work);
+	struct drm_atomic_commit *state = container_of(work, struct drm_atomic_commit, commit_work);
 
 	g2d_commit_tail(state);
 }
 
-static void g2d_commit_queue_work(struct drm_atomic_state *state)
+static void g2d_commit_queue_work(struct drm_atomic_commit *state)
 {
 	int i;
 	struct drm_crtc *crtc;
@@ -126,7 +126,7 @@ static void g2d_commit_queue_work(struct drm_atomic_state *state)
 	queue_work(system_highpri_wq, &state->commit_work);
 }
 
-int g2d_drm_atomic_commit(struct drm_device *dev, struct drm_atomic_state *state, bool nonblock)
+int g2d_drm_atomic_commit(struct drm_device *dev, struct drm_atomic_commit *state, bool nonblock)
 {
 	int ret;
 
@@ -185,7 +185,7 @@ int g2d_drm_atomic_commit(struct drm_device *dev, struct drm_atomic_state *state
 	 * make sure work items don't artificially stall on each another.
 	 */
 
-	drm_atomic_state_get(state);
+	drm_atomic_commit_get(state);
 	if (nonblock)
 		g2d_commit_queue_work(state);
 	else

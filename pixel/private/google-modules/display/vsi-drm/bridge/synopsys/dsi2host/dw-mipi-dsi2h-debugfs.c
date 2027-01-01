@@ -404,17 +404,7 @@ union phy_configure_opts *dw_dsi2h_export_phy_opts(struct dw_mipi_dsi2h *dsi2h)
 
 int dw_dsi2h_reconfigure(struct dw_mipi_dsi2h *dsi2h)
 {
-	if (dsi2h->reconf) {
-		dsi2h->bridge.funcs->disable(&dsi2h->bridge);
-
-		dsi2h->bridge.funcs->mode_set(&dsi2h->bridge, &dsi2h->mode,
-					      &dsi2h->mode);
-
-		dsi2h->bridge.funcs->enable(&dsi2h->bridge);
-		dsi2h->reconf = 0;
-	} else {
-		dw_dsi2h_update(dsi2h);
-	}
+	dw_dsi2h_update(dsi2h);
 
 	return 0;
 }

@@ -3,6 +3,7 @@
 #include <drm/display/drm_dsc_helper.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>
+#include <linux/hex.h>
 #include <linux/module.h>
 #include <linux/of_platform.h>
 #include <linux/thermal.h>
@@ -600,7 +601,7 @@ static int tk4b_disable(struct drm_panel *panel)
 	return 0;
 }
 
-static int tk4b_atomic_check(struct gs_panel *ctx, struct drm_atomic_state *state)
+static int tk4b_atomic_check(struct gs_panel *ctx, struct drm_atomic_commit *state)
 {
 	struct drm_connector *conn = &ctx->gs_connector->base;
 	struct drm_connector_state *new_conn_state =

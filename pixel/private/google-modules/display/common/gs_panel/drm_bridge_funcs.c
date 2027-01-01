@@ -804,7 +804,7 @@ static void gs_panel_bridge_mode_set(struct drm_bridge *bridge, const struct drm
 }
 
 static void gs_panel_bridge_enable(struct drm_bridge *bridge,
-				   struct drm_atomic_state *state)
+				   struct drm_atomic_commit *state)
 {
 	struct gs_panel *ctx = bridge_to_gs_panel(bridge);
 
@@ -818,7 +818,7 @@ static void gs_panel_bridge_enable(struct drm_bridge *bridge,
 }
 
 static void gs_panel_bridge_disable(struct drm_bridge *bridge,
-				    struct drm_atomic_state *state)
+				    struct drm_atomic_commit *state)
 {
 	struct gs_panel *ctx = bridge_to_gs_panel(bridge);
 	struct device *dev = ctx->dev;
@@ -879,7 +879,7 @@ static void gs_panel_bridge_disable(struct drm_bridge *bridge,
 }
 
 static void gs_panel_bridge_pre_enable(struct drm_bridge *bridge,
-				       struct drm_atomic_state *state)
+				       struct drm_atomic_commit *state)
 {
 	struct gs_panel *ctx = bridge_to_gs_panel(bridge);
 	struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
@@ -953,7 +953,7 @@ static int gs_drm_connector_check_mode(struct gs_panel *ctx,
 				       struct drm_crtc_state *crtc_state)
 {
 	struct gs_drm_connector_state *gs_connector_state = to_gs_connector_state(connector_state);
-	struct drm_atomic_state *state = crtc_state->state;
+	struct drm_atomic_commit *state = crtc_state->state;
 	struct drm_crtc_state *old_crtc_state =
 		drm_atomic_get_old_crtc_state(state, crtc_state->crtc);
 	const struct gs_panel_mode *pmode = gs_panel_get_mode(ctx, &crtc_state->mode);
@@ -1114,7 +1114,7 @@ static int gs_panel_bridge_atomic_check(struct drm_bridge *bridge,
 					struct drm_connector_state *conn_state)
 {
 	struct gs_panel *ctx = bridge_to_gs_panel(bridge);
-	struct drm_atomic_state *state = new_crtc_state->state;
+	struct drm_atomic_commit *state = new_crtc_state->state;
 	int ret = 0;
 
 	if (unlikely(!new_crtc_state))
@@ -1151,7 +1151,7 @@ out:
 }
 
 static void gs_panel_bridge_post_disable(struct drm_bridge *bridge,
-					 struct drm_atomic_state *state)
+					 struct drm_atomic_commit *state)
 {
 	struct gs_panel *ctx = bridge_to_gs_panel(bridge);
 
@@ -1174,7 +1174,7 @@ static const struct drm_bridge_funcs gs_panel_bridge_funcs = {
 	.atomic_post_disable = gs_panel_bridge_post_disable,
 	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
-	.atomic_reset = drm_atomic_helper_bridge_reset,
+	.atomic_create_state = drm_atomic_helper_bridge_create_state,
 #if IS_ENABLED(CONFIG_GOOGLE_DRM_BRIDGE_MODE_SET)
 	.mode_set = gs_panel_bridge_mode_set,
 #endif

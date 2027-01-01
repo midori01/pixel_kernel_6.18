@@ -22,7 +22,6 @@
 static int vs_drm_get_dsi2h_count(const struct drm_device *drm_dev)
 {
 	struct drm_encoder *encoder;
-	struct drm_bridge *bridge;
 	int dsi_count = 0;
 
 	drm_for_each_encoder(encoder, drm_dev) {
@@ -60,7 +59,6 @@ static int _prepare_subsystem_coredump_dsi(struct drm_device *drm_dev, struct de
 {
 	struct vs_drm_private *priv = drm_dev->dev_private;
 	struct drm_encoder *encoder;
-	struct drm_bridge *bridge;
 	int dsi_count = 0;
 
 	drm_for_each_encoder(encoder, drm_dev) {

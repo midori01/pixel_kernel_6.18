@@ -629,7 +629,7 @@ void dptx_video_disable(struct dptx *dptx)
 	dptx->video_enabled = false;
 }
 
-static void dptx_bridge_atomic_disable(struct drm_bridge *br, struct drm_atomic_state *old_s)
+static void dptx_bridge_atomic_disable(struct drm_bridge *br, struct drm_atomic_commit *old_s)
 {
 	struct dptx *dptx = container_of(br, struct dptx, bridge);
 
@@ -645,7 +645,7 @@ static void dptx_bridge_atomic_disable(struct drm_bridge *br, struct drm_atomic_
 	mutex_unlock(&dptx->mutex);
 }
 
-static void dptx_bridge_atomic_enable(struct drm_bridge *br, struct drm_atomic_state *old_s)
+static void dptx_bridge_atomic_enable(struct drm_bridge *br, struct drm_atomic_commit *old_s)
 {
 	struct dptx *dptx = container_of(br, struct dptx, bridge);
 	struct video_params *vparams = &dptx->vparams;
@@ -919,7 +919,7 @@ static const struct drm_bridge_funcs dptx_bridge_funcs = {
 	.atomic_post_disable = dptx_bridge_atomic_disable,
 	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
 	.atomic_enable = dptx_bridge_atomic_enable,
-	.atomic_reset = drm_atomic_helper_bridge_reset,
+	.atomic_create_state = drm_atomic_helper_bridge_create_state,
 	.attach = dptx_bridge_attach,
 	.detach = dptx_bridge_detach,
 	.detect = dptx_bridge_detect,

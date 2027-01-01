@@ -363,7 +363,7 @@ static void tk4a_get_panel_rev(struct gs_panel *ctx, u32 id)
 	gs_panel_get_panel_rev(ctx, rev);
 }
 
-static int tk4a_atomic_check(struct gs_panel *ctx, struct drm_atomic_state *state)
+static int tk4a_atomic_check(struct gs_panel *ctx, struct drm_atomic_commit *state)
 {
 	struct drm_connector *conn = &ctx->gs_connector->base;
 	struct drm_connector_state *new_conn_state = drm_atomic_get_new_connector_state(state, conn);

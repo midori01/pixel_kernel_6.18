@@ -4,6 +4,7 @@
  */
 
 #include <drm/drm_device.h>
+#include <drm/drm_print.h>
 #include <linux/refcount.h>
 #include <linux/types.h>
 

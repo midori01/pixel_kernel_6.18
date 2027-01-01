@@ -790,7 +790,7 @@ static u32 tg4c_get_local_hbm_mode_effective_delay_frames(struct gs_panel *ctx) 
 	}
 }
 
-static void tg4c_update_lhbm_hist_config(struct gs_panel *ctx, struct drm_atomic_state *state)
+static void tg4c_update_lhbm_hist_config(struct gs_panel *ctx, struct drm_atomic_commit *state)
 {
 	struct tg4c_panel *spanel = to_spanel(ctx);
 	struct tg4c_lhbm_ctl *ctl = &spanel->lhbm_ctl;
@@ -823,7 +823,7 @@ static void tg4c_update_lhbm_hist_config(struct gs_panel *ctx, struct drm_atomic
 	ctl->hist_roi_configured = true;
 }
 
-static int tg4c_atomic_check(struct gs_panel *ctx, struct drm_atomic_state *state)
+static int tg4c_atomic_check(struct gs_panel *ctx, struct drm_atomic_commit *state)
 {
 	struct drm_connector *conn = &ctx->gs_connector->base;
 	struct drm_connector_state *new_conn_state = drm_atomic_get_new_connector_state(state, conn);

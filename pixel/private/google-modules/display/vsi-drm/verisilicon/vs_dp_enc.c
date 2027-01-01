@@ -62,11 +62,11 @@ static int vs_dp_parse_dt(struct device *dev)
 	return ret;
 }
 
-static void vs_dp_atomic_enable(struct drm_encoder *encoder, struct drm_atomic_state *state)
+static void vs_dp_atomic_enable(struct drm_encoder *encoder, struct drm_atomic_commit *state)
 {
 }
 
-static void vs_dp_atomic_disable(struct drm_encoder *encoder, struct drm_atomic_state *state)
+static void vs_dp_atomic_disable(struct drm_encoder *encoder, struct drm_atomic_commit *state)
 {
 }
 

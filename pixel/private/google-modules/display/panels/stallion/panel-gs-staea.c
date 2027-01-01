@@ -679,7 +679,7 @@ static u32 staea_get_local_hbm_mode_effective_delay_frames(struct gs_panel *ctx)
 	}
 }
 
-static void staea_update_lhbm_hist_config(struct gs_panel *ctx, struct drm_atomic_state *state)
+static void staea_update_lhbm_hist_config(struct gs_panel *ctx, struct drm_atomic_commit *state)
 {
 	struct staea_panel *spanel = to_spanel(ctx);
 	struct staea_lhbm_ctl *ctl = &spanel->lhbm_ctl;
@@ -711,7 +711,7 @@ static void staea_update_lhbm_hist_config(struct gs_panel *ctx, struct drm_atomi
 	ctl->hist_roi_configured = true;
 }
 
-static int staea_atomic_check(struct gs_panel *ctx, struct drm_atomic_state *state)
+static int staea_atomic_check(struct gs_panel *ctx, struct drm_atomic_commit *state)
 {
 	struct drm_connector *conn = &ctx->gs_connector->base;
 	struct drm_connector_state *new_conn_state = drm_atomic_get_new_connector_state(state, conn);

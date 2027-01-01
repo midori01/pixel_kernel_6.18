@@ -445,9 +445,12 @@ static int create_empty_test(struct gs_panel_test *test, struct gs_panel *ctx)
 	return 0;
 }
 
+static void panel_test_node_remove(int panel_index);
+
 static int panel_test_node_add(int panel_index, const char *node_path)
 {
 	struct drm_panel *panel;
+	struct gs_panel_test *test;
 	struct gs_panel *ctx;
 	struct device_node *np;
 
@@ -459,7 +462,7 @@ static int panel_test_node_add(int panel_index, const char *node_path)
 
 	panel = of_drm_find_panel(np);
 	of_node_put(np);
-	if (!panel) {
+	if (IS_ERR(panel)) {
 		pr_err("panel_test: could not find panel\n");
 		return -EINVAL;
 	}
@@ -468,22 +471,26 @@ static int panel_test_node_add(int panel_index, const char *node_path)
 
 	if (ctx && ctx->gs_connector && (panel_index != ctx->gs_connector->panel_index)) {
 		dev_err(ctx->dev, "panel_test: invalid panel_index\n");
+		drm_panel_put(panel);
 		return -EINVAL;
 	}
 
-	if (test_impl[panel_index]) {
-		gs_panel_test_remove_helper(test_impl[panel_index]);
-		test_impl[panel_index] = NULL;
+	test = kmalloc(sizeof(*test), GFP_KERNEL);
+	if (!test) {
+		drm_panel_put(panel);
+		return -ENOMEM;
 	}
 
-	test_impl[panel_index] = kmalloc(sizeof(struct gs_panel_test), GFP_KERNEL);
-	if (!test_impl[panel_index])
+	if (create_empty_test(test, ctx)) {
+		kfree(test->test_desc);
+		kfree(test);
+		drm_panel_put(panel);
 		return -ENOMEM;
+	}
 
-	if (create_empty_test(test_impl[panel_index], ctx))
-		return -ENOMEM;
-
-	gs_panel_test_init_helper(ctx, test_impl[panel_index]);
+	panel_test_node_remove(panel_index);
+	test_impl[panel_index] = test;
+	gs_panel_test_init_helper(ctx, test);
 
 	dev_info(ctx->dev, "panel_test: test node added for %s\n", node_path);
 
@@ -554,6 +561,7 @@ static void free_test(struct gs_panel_test *test)
 	if (!test)
 		return;
 
+	drm_panel_put(&test->ctx->base);
 	free_test_desc(test->test_desc);
 	kfree(test);
 }

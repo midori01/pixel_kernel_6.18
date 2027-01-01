@@ -95,7 +95,7 @@ static enum drm_mode_status g2d_wb_connector_mode_valid(struct drm_connector *co
 }
 
 static int g2d_wb_connector_atomic_check(struct drm_connector *connector,
-					 struct drm_atomic_state *state)
+					 struct drm_atomic_commit *state)
 {
 	struct drm_connector_state *connector_state;
 	struct drm_writeback_connector *wb_connector;
@@ -144,7 +144,7 @@ static int g2d_wb_connector_atomic_prepare(struct drm_writeback_connector *conne
 }
 
 static void g2d_wb_connector_atomic_commit(struct drm_connector *connector,
-					   struct drm_atomic_state *state)
+					   struct drm_atomic_commit *state)
 {
 	struct drm_connector_state *connector_state;
 	struct drm_writeback_connector *wb_connector;
@@ -179,7 +179,7 @@ static void g2d_wb_connector_atomic_commit(struct drm_connector *connector,
 }
 
 static void g2d_wb_encoder_atomic_disable(struct drm_encoder *encoder,
-					  struct drm_atomic_state *state)
+					  struct drm_atomic_commit *state)
 {
 	struct drm_writeback_job *job;
 	struct drm_writeback_connector *wb_connector =

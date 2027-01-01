@@ -605,7 +605,7 @@ static void vs_dc_set_wb_qos(struct device *dev, struct vs_writeback_connector *
 #endif /* CONFIG_DEBUG_FS */
 
 static void vs_dc_display_set_mode(struct device *dev, struct drm_crtc *crtc,
-				   struct drm_atomic_state *atomic_state)
+				   struct drm_atomic_commit *atomic_state)
 {
 	struct vs_dc *dc = dev_get_drvdata(dev);
 	struct dc_hw_display_mode display = { 0 };
@@ -726,7 +726,7 @@ static bool is_underrun_wa_needed(struct vs_dc *dc, struct dc_hw_display *displa
 }
 
 static void vs_dc_enable(struct device *dev, struct drm_crtc *crtc,
-			 struct drm_atomic_state *state)
+			 struct drm_atomic_commit *state)
 {
 	/* TBD !
 	 * developer should update the function implementation
@@ -756,7 +756,7 @@ static void vs_dc_enable(struct device *dev, struct drm_crtc *crtc,
 	 * the default output bus format is MEDIA_BUS_FMT_RGB888_1X24
 	 */
 	if (display_info.color_formats &
-	    (DRM_COLOR_FORMAT_YCBCR444 | DRM_COLOR_FORMAT_YCBCR422 | DRM_COLOR_FORMAT_YCBCR420))
+	    (BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444) | BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422) | BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420)))
 		r2y_config = vs_dc_drm_crtc_property_get(vs_crtc_state, "R2Y", NULL);
 	if (r2y_config)
 		vs_crtc_state->output_fmt = r2y_config->output_bus_format;
@@ -843,6 +843,7 @@ static void vs_dc_disable(struct device *dev, struct drm_crtc *crtc,
 	struct dc_hw_display_mode display;
 	struct dc_hw_display *hw_disp = &dc->hw.display[vs_crtc->id];
 	bool is_vid_mode = (hw_disp->mode.output_mode & VS_OUTPUT_MODE_CMD) == 0;
+	bool te_mode = hw_disp->mode.output_mode == VS_OUTPUT_MODE_CMD;
 	int ret;
 	int old_te_count;
 	unsigned int framedone_timeout = vs_dc_get_framedone_timeout();
@@ -854,7 +855,8 @@ static void vs_dc_disable(struct device *dev, struct drm_crtc *crtc,
 		vs_dc_disable_display_pattern(crtc);
 #endif
 
-	dc_hw_disable_trigger(&dc->hw, vs_crtc->id);
+	if (!te_mode)
+		dc_hw_disable_trigger(&dc->hw, vs_crtc->id);
 
 	if (is_vid_mode) {
 		int pending = atomic_xchg(&vs_crtc->frames_pending, 1);
@@ -873,6 +875,10 @@ static void vs_dc_disable(struct device *dev, struct drm_crtc *crtc,
 				 atomic_read(&vs_crtc->frames_pending) <= 0 &&
 					 !vs_crtc->frame_transfer_pending,
 				 framedone_timeout);
+
+	/* stopping the output in the middle of a frame can leave it without TE interrupts */
+	if (te_mode)
+		dc_hw_disable_trigger(&dc->hw, vs_crtc->id);
 
 	if (!ret) {
 		/*
@@ -1253,7 +1259,7 @@ static int check_display_blend(struct vs_dc *dc, struct drm_crtc *crtc,
 			       struct drm_crtc_state *crtc_state)
 {
 	struct device *dev = dc->hw.dev;
-	struct drm_atomic_state *state = crtc_state->state;
+	struct drm_atomic_commit *state = crtc_state->state;
 	struct drm_plane *plane;
 	struct drm_plane_state *plane_state;
 	struct vs_plane_state *vs_plane_state;
@@ -1322,7 +1328,7 @@ static int check_blend_size(struct device *dev, struct drm_crtc *crtc,
 static int check_seamless_mode_change(struct device *dev, struct drm_crtc *crtc,
 				      struct drm_crtc_state *crtc_state)
 {
-	struct drm_atomic_state *state = crtc_state->state;
+	struct drm_atomic_commit *state = crtc_state->state;
 	struct drm_crtc_state *old_crtc_state = drm_atomic_get_old_crtc_state(state, crtc);
 	struct drm_display_mode *new_mode = &crtc_state->mode;
 	struct drm_display_mode *old_mode = &old_crtc_state->mode;
@@ -1356,7 +1362,7 @@ static int check_sram_pool(const struct vs_dc *dc, struct drm_crtc *crtc,
 			   struct drm_crtc_state *crtc_state)
 {
 	int i;
-	struct drm_atomic_state *state = crtc_state->state;
+	struct drm_atomic_commit *state = crtc_state->state;
 	struct drm_private_state *priv_state;
 	struct vs_drm_private *priv = dc->drm_dev->dev_private;
 	struct vs_drm_private_state *vs_priv_state;
@@ -1473,7 +1479,7 @@ static int vs_dc_check_wb_r2y(struct device *dev, struct vs_crtc *vs_crtc,
 			      struct vs_writeback_connector_state *vs_wb_state,
 			      struct drm_framebuffer *fb)
 {
-	struct drm_atomic_state *atomic_state = vs_wb_state->base.state;
+	struct drm_atomic_commit *atomic_state = vs_wb_state->base.state;
 	struct drm_crtc_state *crtc_state;
 	struct vs_crtc_state *vs_crtc_state;
 	const struct drm_vs_r2y_config *r2y;
@@ -1653,7 +1659,7 @@ static void dc_fbc_commit(struct vs_dc *dc, u8 display_id)
 	}
 }
 
-static void dc_wait_earliest_process_time(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static void dc_wait_earliest_process_time(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	const struct drm_crtc_state *old_crtc_state =
 				drm_atomic_get_old_crtc_state(state, crtc);
@@ -1712,7 +1718,7 @@ static void dc_wait_earliest_process_time(struct drm_crtc *crtc, struct drm_atom
  * to complete before returning.
  */
 static void dc_wait_for_prev_commit_done(struct device *dev, struct drm_crtc *crtc,
-					 struct drm_atomic_state *state)
+					 struct drm_atomic_commit *state)
 {
 	int ret;
 	struct vs_dc *dc = dev_get_drvdata(dev);
@@ -1758,7 +1764,7 @@ static void dc_wait_for_prev_commit_done(struct device *dev, struct drm_crtc *cr
 	DPU_ATRACE_END(__func__);
 }
 
-static void vs_dc_commit(struct device *dev, struct drm_crtc *crtc, struct drm_atomic_state *state)
+static void vs_dc_commit(struct device *dev, struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	struct vs_dc *dc = dev_get_drvdata(dev);
 	u8 display_id = to_vs_display_id(dc, crtc);
@@ -2211,7 +2217,7 @@ int dc_be_power_put(struct device *dev, bool sync)
 	if (sync)
 		ret = pm_runtime_put_sync(be_dev);
 	else
-		ret = pm_runtime_put(be_dev);
+		ret = __pm_runtime_idle(be_dev, RPM_GET_PUT | RPM_ASYNC);
 
 	/* runtime_put might return -EAGAIN if there exists deferred runtime_get */
 	if (ret == -EAGAIN) {

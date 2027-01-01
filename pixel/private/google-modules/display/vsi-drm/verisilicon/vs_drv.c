@@ -9,6 +9,7 @@
 #include <linux/vmalloc.h>
 
 #include <drm/clients/drm_client_setup.h>
+#include <drm/drm_client_event.h>
 #include <drm/drm_atomic.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_connector.h>
@@ -308,6 +309,18 @@ static void vs_drm_update_wb_connectors_mask(struct drm_device *drm_dev)
 
 /* platfrom driver */
 
+static struct drm_private_state *vs_drm_private_state_create(struct drm_private_obj *obj)
+{
+	struct vs_drm_private_state *priv_state;
+
+	priv_state = kzalloc(sizeof(*priv_state), GFP_KERNEL);
+	if (!priv_state)
+		return ERR_PTR(-ENOMEM);
+
+	__drm_atomic_helper_private_obj_create_state(obj, &priv_state->base);
+	return &priv_state->base;
+}
+
 static struct drm_private_state *vs_drm_private_state_duplicate(struct drm_private_obj *obj)
 {
 	struct vs_drm_private_state *state = to_vs_drm_private_state(obj->state);
@@ -330,6 +343,7 @@ static void vs_drm_private_state_destroy(struct drm_private_obj *obj,
 }
 
 static const struct drm_private_state_funcs vs_drm_private_state_funcs = {
+	.atomic_create_state = vs_drm_private_state_create,
 	.atomic_duplicate_state = vs_drm_private_state_duplicate,
 	.atomic_destroy_state = vs_drm_private_state_destroy,
 };
@@ -338,7 +352,6 @@ static int vs_drm_bind(struct device *dev)
 {
 	struct drm_device *drm_dev;
 	struct vs_drm_private *priv;
-	struct vs_drm_private_state *priv_state;
 	int ret;
 
 	drm_dev = drm_dev_alloc(&vs_drm_driver, dev);
@@ -368,13 +381,10 @@ static int vs_drm_bind(struct device *dev)
 	if (ret)
 		goto err_put_dev;
 
-	priv_state = kzalloc(sizeof(*priv_state), GFP_KERNEL);
-	if (!priv_state) {
-		ret = -ENOMEM;
+	ret = drm_atomic_private_obj_init(drm_dev, &priv->private_state_obj,
+					  &vs_drm_private_state_funcs);
+	if (ret)
 		goto err_put_dev;
-	}
-	drm_atomic_private_obj_init(drm_dev, &priv->private_state_obj, &priv_state->base,
-				    &vs_drm_private_state_funcs);
 
 	/* Now try and bind all our sub-components */
 	ret = component_bind_all(dev, drm_dev);
@@ -577,7 +587,7 @@ static void vs_drm_platform_remove(struct platform_device *pdev)
 static int vs_drm_atomic_suspend(struct drm_device *dev)
 {
 	struct drm_modeset_acquire_ctx ctx;
-	struct drm_atomic_state *state;
+	struct drm_atomic_commit *state;
 	int ret;
 
 	DPU_ATRACE_BEGIN(__func__);
@@ -595,7 +605,7 @@ static int vs_drm_atomic_suspend(struct drm_device *dev)
 	if (ret > 0) /* some crtcs were disabled */
 		dev->mode_config.suspend_state = state;
 	else /* nothing was disabled */
-		drm_atomic_state_put(state);
+		drm_atomic_commit_put(state);
 
 	DPU_ATRACE_END(__func__);
 
@@ -616,11 +626,11 @@ static int vs_drm_suspend(struct drm_device *dev)
 	if (dev->mode_config.poll_enabled)
 		drm_kms_helper_poll_disable(dev);
 
-	drm_fb_helper_set_suspend_unlocked(dev->fb_helper, 1);
+	drm_client_dev_suspend(dev);
 
 	ret = vs_drm_atomic_suspend(dev);
 	if (ret) {
-		drm_fb_helper_set_suspend_unlocked(dev->fb_helper, 0);
+		drm_client_dev_resume(dev);
 		/*
 		 * Don't enable polling if it was never initialized
 		 */
@@ -648,7 +658,7 @@ static int vs_drm_resume(struct drm_device *dev)
 		dev->mode_config.suspend_state = NULL;
 	}
 
-	drm_fb_helper_set_suspend_unlocked(dev->fb_helper, 0);
+	drm_client_dev_resume(dev);
 	/*
 	 * Don't enable polling if it is not initialized
 	 */

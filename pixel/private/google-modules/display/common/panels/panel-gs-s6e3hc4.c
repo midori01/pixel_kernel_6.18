@@ -748,7 +748,7 @@ static bool s6e3hc4_set_self_refresh(struct gs_panel *ctx, bool enable)
 	return true;
 }
 
-static int s6e3hc4_atomic_check(struct gs_panel *ctx, struct drm_atomic_state *state)
+static int s6e3hc4_atomic_check(struct gs_panel *ctx, struct drm_atomic_commit *state)
 {
 	struct drm_connector *conn = &ctx->gs_connector->base;
 	struct drm_connector_state *new_conn_state =

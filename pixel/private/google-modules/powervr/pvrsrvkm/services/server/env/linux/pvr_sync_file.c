@@ -266,7 +266,7 @@ pvr_sync_finalise_fence(PVRSRV_FENCE fence_fd, void *finalise_data)
 	}
 
 	/* pvr fences can be signalled any time after creation */
-	dma_fence_enable_sw_signaling(&pvr_fence->base);
+	dma_fence_enable_signaling(&pvr_fence->base);
 
 	fd_install(fence_fd, sync_file->file);
 
@@ -1349,13 +1349,15 @@ static void _dump_sync_point(struct dma_fence *fence,
 							  DUMPDEBUG_PRINTF_FUNC *dump_debug_printf,
 							  void *dump_debug_file)
 {
-	const struct dma_fence_ops *fence_ops = fence->ops;
 	const struct pvr_fence_print_ops *print_ops = pvr_fence_get_print_ops(fence);
 	bool signaled = dma_fence_is_signaled(fence);
+	const char __rcu *timeline_name;
 	char time[16] = { '\0' };
 
 	print_ops->timeline_value_str(fence, time, sizeof(time));
 
+	rcu_read_lock();
+	timeline_name = dma_fence_timeline_name(fence);
 	PVR_DUMPDEBUG_LOG(dump_debug_printf,
 					  dump_debug_file,
 					  "<"IMG_KM_PTR_FMTSPEC"> Seq#=%llu TS=%s State=%s TLN=%s",
@@ -1363,7 +1365,8 @@ static void _dump_sync_point(struct dma_fence *fence,
 					  (u64) fence->seqno,
 					  time,
 					  (signaled) ? "Signalled" : "Active",
-					  fence_ops->get_timeline_name(fence));
+					  rcu_dereference(timeline_name));
+	rcu_read_unlock();
 }
 
 static void _dump_fence(struct dma_fence *fence,

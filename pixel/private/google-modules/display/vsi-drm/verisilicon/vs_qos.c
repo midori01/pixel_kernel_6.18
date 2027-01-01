@@ -508,7 +508,7 @@ static void vs_qos_calc_default_qos(struct drm_crtc *crtc, struct drm_crtc_state
 static void vs_qos_override_default_qos(struct drm_crtc *crtc,
 					struct drm_crtc_state *new_crtc_state)
 {
-	struct drm_atomic_state *state = new_crtc_state->state;
+	struct drm_atomic_commit *state = new_crtc_state->state;
 	struct drm_connector *conn;
 	const struct drm_connector_state *conn_state;
 	struct vs_crtc_state *vs_crtc_state = to_vs_crtc_state(new_crtc_state);

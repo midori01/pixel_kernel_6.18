@@ -59,7 +59,7 @@ struct vs_drm_private {
 
 	/**
 	 * @sh_record: structure storing a history of the most
-	 * recently-committed drm_atomic_states
+	 * recently-committed drm_atomic_commits
 	 */
 	struct drm_state_history_record *sh_record;
 

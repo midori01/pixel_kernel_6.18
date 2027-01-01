@@ -417,7 +417,7 @@ static int tg4b_enable(struct drm_panel *panel)
 	return 0;
 }
 
-static int tg4b_atomic_check(struct gs_panel *ctx, struct drm_atomic_state *state)
+static int tg4b_atomic_check(struct gs_panel *ctx, struct drm_atomic_commit *state)
 {
 	struct drm_connector *conn = &ctx->gs_connector->base;
 	struct drm_connector_state *new_conn_state = drm_atomic_get_new_connector_state(state, conn);

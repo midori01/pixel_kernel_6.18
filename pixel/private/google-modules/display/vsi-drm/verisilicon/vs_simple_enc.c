@@ -138,8 +138,7 @@ static int encoder_bind(struct device *dev, struct device *master, void *data)
 	struct vs_drm_private *priv = drm_dev->dev_private;
 	struct simple_encoder *simple = dev_get_drvdata(dev);
 	struct drm_encoder *encoder;
-	struct drm_bridge *bridge = NULL;
-	struct drm_panel *panel = NULL;
+	struct drm_bridge *bridge;
 	int ret;
 
 	encoder = &simple->encoder;
@@ -153,12 +152,11 @@ static int encoder_bind(struct device *dev, struct device *master, void *data)
 	encoder->possible_crtcs = drm_of_find_possible_crtcs(drm_dev, dev->of_node);
 	simple->dev = priv->dc_dev;
 
-	ret = drm_of_find_panel_or_bridge(dev->of_node, 1, -1, &panel, &bridge);
-	if (ret)
+	bridge = devm_drm_of_get_bridge(dev, dev->of_node, 1, -1);
+	if (IS_ERR(bridge)) {
+		ret = PTR_ERR(bridge);
 		goto err;
-
-	if (panel)
-		bridge = devm_drm_panel_bridge_add(dev, panel);
+	}
 
 	ret = drm_bridge_attach(encoder, bridge, NULL, 0);
 	if (ret)

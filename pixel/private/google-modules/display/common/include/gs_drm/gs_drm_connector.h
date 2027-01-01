@@ -605,7 +605,7 @@ bool is_gs_drm_connector(const struct drm_connector *connector);
 struct gs_drm_connector *of_gs_drm_find_connector(struct device_node *panel_np);
 
 static inline struct gs_drm_connector_state *
-crtc_get_new_gs_connector_state(const struct drm_atomic_state *state,
+crtc_get_new_gs_connector_state(const struct drm_atomic_commit *state,
 				const struct drm_crtc_state *crtc_state)
 {
 	const struct drm_connector *conn;
@@ -627,7 +627,7 @@ struct gs_drm_connector_properties *
 gs_drm_connector_get_properties(struct gs_drm_connector *gs_conector);
 
 static inline struct gs_drm_connector_state *
-crtc_get_old_gs_connector_state(const struct drm_atomic_state *state,
+crtc_get_old_gs_connector_state(const struct drm_atomic_commit *state,
 				const struct drm_crtc_state *crtc_state)
 {
 	const struct drm_connector *conn;
@@ -704,7 +704,7 @@ static inline struct gs_drm_connector *of_gs_drm_find_connector(struct device_no
 }
 
 static inline struct gs_drm_connector_state *
-crtc_get_gs_connector_state(const struct drm_atomic_state *state,
+crtc_get_gs_connector_state(const struct drm_atomic_commit *state,
 			    const struct drm_crtc_state *crtc_state)
 {
 	return NULL;

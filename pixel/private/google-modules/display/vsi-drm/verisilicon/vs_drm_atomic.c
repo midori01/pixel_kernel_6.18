@@ -74,7 +74,7 @@ static void dump_fence_timeout_info(struct drm_printer *p, struct drm_plane *pla
 	if (!p || !plane || !plane_state || !fence)
 		return;
 
-	spin_lock_irq(fence->lock);
+	spin_lock_irq(dma_fence_spinlock(fence));
 
 	drm_printf(p, "fence: %s-%s %llu-%llu status:%s\n",
 		   fence->ops ? fence->ops->get_driver_name(fence) : "none",
@@ -89,7 +89,7 @@ static void dump_fence_timeout_info(struct drm_printer *p, struct drm_plane *pla
 	if (fence->error)
 		drm_printf(p, "fence: err=%d\n", fence->error);
 
-	spin_unlock_irq(fence->lock);
+	spin_unlock_irq(dma_fence_spinlock(fence));
 
 	drm_printf(p, "plane-%d fb allocated by = %s\n", plane->base.id, plane_state->fb->comm);
 	drm_printf(p, "plane-%d src-pos=" DRM_RECT_FP_FMT "\n", plane->base.id,
@@ -102,7 +102,7 @@ static void dump_fence_timeout_info(struct drm_printer *p, struct drm_plane *pla
 }
 
 static int vs_drm_atomic_helper_wait_for_fences(struct drm_device *dev,
-						struct drm_atomic_state *state, bool pre_swap)
+						struct drm_atomic_commit *state, bool pre_swap)
 {
 	int i, ret, err = 0;
 	struct drm_plane *plane;
@@ -142,7 +142,7 @@ static int vs_drm_atomic_helper_wait_for_fences(struct drm_device *dev,
 	return err;
 }
 
-static void vs_drm_atomic_mark_commit_timestamp(struct drm_atomic_state *state, bool is_begin_ts)
+static void vs_drm_atomic_mark_commit_timestamp(struct drm_atomic_commit *state, bool is_begin_ts)
 {
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *new_crtc_state;
@@ -159,7 +159,7 @@ static void vs_drm_atomic_mark_commit_timestamp(struct drm_atomic_state *state, 
 	}
 }
 
-static void vs_drm_commit_tail(struct drm_atomic_state *old_state)
+static void vs_drm_commit_tail(struct drm_atomic_commit *old_state)
 {
 	struct drm_device *dev = old_state->dev;
 	const struct drm_mode_config_helper_funcs *funcs;
@@ -189,13 +189,13 @@ static void vs_drm_commit_tail(struct drm_atomic_state *old_state)
 
 	vs_drm_atomic_mark_commit_timestamp(old_state, false);
 
-	drm_atomic_state_put(old_state);
+	drm_atomic_commit_put(old_state);
 	DPU_ATRACE_END(__func__);
 }
 
 static void vs_drm_commit_work_struct(struct work_struct *work)
 {
-	struct drm_atomic_state *state = container_of(work, struct drm_atomic_state, commit_work);
+	struct drm_atomic_commit *state = container_of(work, struct drm_atomic_commit, commit_work);
 
 	vs_drm_commit_tail(state);
 }
@@ -203,12 +203,12 @@ static void vs_drm_commit_work_struct(struct work_struct *work)
 static void vs_drm_commit_kthread_work(struct kthread_work *work)
 {
 	struct vs_crtc_state *vs_crtc_state = container_of(work, struct vs_crtc_state, commit_work);
-	struct drm_atomic_state *state = vs_crtc_state->base.state;
+	struct drm_atomic_commit *state = vs_crtc_state->base.state;
 
 	vs_drm_commit_tail(state);
 }
 
-static void vs_drm_commit_queue_work(struct drm_atomic_state *state)
+static void vs_drm_commit_queue_work(struct drm_atomic_commit *state)
 {
 	int i;
 	struct drm_crtc *crtc;
@@ -233,7 +233,7 @@ static void vs_drm_commit_queue_work(struct drm_atomic_state *state)
 	queue_work(system_highpri_wq, &state->commit_work);
 }
 
-static int _vs_validate_secure_wb(const struct drm_device *dev, struct drm_atomic_state *state)
+static int _vs_validate_secure_wb(const struct drm_device *dev, struct drm_atomic_commit *state)
 {
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *new_state;
@@ -261,7 +261,7 @@ static int _vs_validate_secure_wb(const struct drm_device *dev, struct drm_atomi
 	return 0;
 }
 
-static int vs_drm_atomic_commit_internal(struct drm_device *dev, struct drm_atomic_state *state,
+static int vs_drm_atomic_commit_internal(struct drm_device *dev, struct drm_atomic_commit *state,
 					 bool nonblock)
 {
 	int ret;
@@ -323,7 +323,7 @@ static int vs_drm_atomic_commit_internal(struct drm_device *dev, struct drm_atom
 	 * make sure work items don't artificially stall on each another.
 	 */
 
-	drm_atomic_state_get(state);
+	drm_atomic_commit_get(state);
 	if (nonblock)
 		vs_drm_commit_queue_work(state);
 	else
@@ -339,7 +339,7 @@ err:
 	return ret;
 }
 
-int vs_drm_atomic_commit(struct drm_device *dev, struct drm_atomic_state *state, bool nonblock)
+int vs_drm_atomic_commit(struct drm_device *dev, struct drm_atomic_commit *state, bool nonblock)
 {
 	int rc;
 
@@ -377,7 +377,7 @@ static inline void vs_drm_update_conn_recovery_status(struct drm_connector_state
 	gs_connector_state->is_recovering = atomic_read(&vs_crtc->recovery.recovering);
 }
 
-static void vs_drm_atomic_commit_planes(struct drm_device *dev, struct drm_atomic_state *old_state,
+static void vs_drm_atomic_commit_planes(struct drm_device *dev, struct drm_atomic_commit *old_state,
 					uint32_t flags)
 {
 	struct drm_crtc *crtc;
@@ -540,7 +540,7 @@ static void vs_drm_atomic_commit_planes(struct drm_device *dev, struct drm_atomi
 }
 
 static int vs_drm_atomic_add_affected_gs_connectors(struct drm_device *dev,
-						    struct drm_atomic_state *state)
+						    struct drm_atomic_commit *state)
 {
 	int i;
 	struct drm_crtc *crtc;
@@ -591,7 +591,7 @@ static int vs_drm_atomic_add_affected_gs_connectors(struct drm_device *dev,
 	return 0;
 }
 
-static int vs_drm_atomic_check_power_state(struct drm_device *dev, struct drm_atomic_state *state)
+static int vs_drm_atomic_check_power_state(struct drm_device *dev, struct drm_atomic_commit *state)
 {
 	int i, ret;
 	struct drm_crtc *crtc;
@@ -611,7 +611,7 @@ static int vs_drm_atomic_check_power_state(struct drm_device *dev, struct drm_at
 }
 
 static int vs_drm_atomic_check_updated_planes(struct drm_device *dev,
-					      struct drm_atomic_state *state)
+					      struct drm_atomic_commit *state)
 {
 	struct drm_plane *plane;
 	struct drm_plane_state *old_plane_state;
@@ -695,7 +695,7 @@ static void _check_display_errors(struct vs_crtc_state *vs_crtc_state,
 }
 
 static void vs_drm_atomic_check_display_errors(struct drm_device *dev,
-						struct drm_atomic_state *state)
+						struct drm_atomic_commit *state)
 {
 	struct drm_connector *connector;
 	struct drm_connector_state *new_conn_state;
@@ -730,7 +730,7 @@ static void vs_drm_atomic_check_display_errors(struct drm_device *dev,
 	}
 }
 
-static bool _drm_commit_enables_secure_or_wb(struct drm_atomic_state *state)
+static bool _drm_commit_enables_secure_or_wb(struct drm_atomic_commit *state)
 {
 	const struct drm_device *dev = state->dev;
 	struct drm_crtc *crtc;
@@ -759,7 +759,7 @@ static bool _drm_commit_enables_secure_or_wb(struct drm_atomic_state *state)
  *         -EDEADLK if a modeset lock contention occurs (requiring backoff/retry),
  *         or other negative error codes on failure.
  */
-static int vs_drm_validate_secure_wb(struct drm_atomic_state *state)
+static int vs_drm_validate_secure_wb(struct drm_atomic_commit *state)
 {
 	const struct drm_device *dev = state->dev;
 	struct drm_crtc *crtc;
@@ -797,7 +797,7 @@ static int vs_drm_validate_secure_wb(struct drm_atomic_state *state)
 	return 0;
 }
 
-int vs_drm_atomic_check(struct drm_device *dev, struct drm_atomic_state *state)
+int vs_drm_atomic_check(struct drm_device *dev, struct drm_atomic_commit *state)
 {
 	int ret;
 
@@ -868,7 +868,7 @@ static bool is_connector_changed(struct drm_connector_state *old_conn_state,
 	    old_conn_state->best_encoder != new_conn_state->best_encoder;
 }
 
-static bool connector_needs_modeset(struct drm_atomic_state *old_state,
+static bool connector_needs_modeset(struct drm_atomic_commit *old_state,
 				    struct drm_connector *connector,
 				    struct drm_crtc_state *crtc_state)
 {
@@ -898,7 +898,7 @@ static bool crtc_needs_modeset(struct drm_crtc_state *new_crtc_state,
 		return true;
 
 	if (new_crtc_state->connectors_changed) {
-		struct drm_atomic_state *old_state = old_crtc_state->state;
+		struct drm_atomic_commit *old_state = old_crtc_state->state;
 		struct drm_connector *conn;
 		struct drm_connector_state *old_conn_state, *new_conn_state;
 		int i;
@@ -958,7 +958,7 @@ static bool crtc_needs_disable(struct drm_crtc_state *old_state, struct drm_crtc
 	       new_state->self_refresh_active;
 }
 
-static void disable_outputs(struct drm_device *dev, struct drm_atomic_state *old_state)
+static void disable_outputs(struct drm_device *dev, struct drm_atomic_commit *old_state)
 {
 	struct drm_connector *connector;
 	struct drm_connector_state *old_conn_state, *new_conn_state;
@@ -1117,7 +1117,7 @@ static void disable_outputs(struct drm_device *dev, struct drm_atomic_state *old
 	}
 }
 
-static void crtc_set_mode(struct drm_device *dev, struct drm_atomic_state *old_state)
+static void crtc_set_mode(struct drm_device *dev, struct drm_atomic_commit *old_state)
 {
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *new_crtc_state;
@@ -1176,7 +1176,7 @@ static void crtc_set_mode(struct drm_device *dev, struct drm_atomic_state *old_s
 }
 
 static void vs_drm_atomic_helper_commit_modeset_disables(struct drm_device *dev,
-							 struct drm_atomic_state *old_state)
+							 struct drm_atomic_commit *old_state)
 {
 	disable_outputs(dev, old_state);
 
@@ -1185,7 +1185,7 @@ static void vs_drm_atomic_helper_commit_modeset_disables(struct drm_device *dev,
 }
 
 static void vs_drm_atomic_helper_commit_modeset_enables(struct drm_device *dev,
-							struct drm_atomic_state *old_state)
+							struct drm_atomic_commit *old_state)
 {
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *old_crtc_state;
@@ -1261,7 +1261,7 @@ static void vs_drm_atomic_helper_commit_modeset_enables(struct drm_device *dev,
 }
 
 static void vs_drm_atomic_helper_wait_for_flip_done(struct drm_device *dev,
-						    struct drm_atomic_state *old_state)
+						    struct drm_atomic_commit *old_state)
 {
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *new_crtc_state;
@@ -1275,7 +1275,7 @@ static void vs_drm_atomic_helper_wait_for_flip_done(struct drm_device *dev,
 	}
 }
 
-void vs_drm_atomic_commit_tail(struct drm_atomic_state *old_state)
+void vs_drm_atomic_commit_tail(struct drm_atomic_commit *old_state)
 {
 	struct drm_device *dev = old_state->dev;
 
@@ -1314,13 +1314,13 @@ void vs_drm_atomic_commit_tail(struct drm_atomic_state *old_state)
 
 int vs_drm_atomic_disable_all(struct drm_device *dev, struct drm_modeset_acquire_ctx *ctx)
 {
-	struct drm_atomic_state *state;
+	struct drm_atomic_commit *state;
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *crtc_state;
 	u32 crtc_mask = 0;
 	int ret = 0;
 
-	state = drm_atomic_state_alloc(dev);
+	state = drm_atomic_commit_alloc(dev);
 	if (!state) {
 		drm_err(dev, "%s: unable to allocate state", __func__);
 		return -ENOMEM;
@@ -1351,7 +1351,7 @@ int vs_drm_atomic_disable_all(struct drm_device *dev, struct drm_modeset_acquire
 	}
 
 free:
-	drm_atomic_state_put(state);
+	drm_atomic_commit_put(state);
 	DPU_ATRACE_END(__func__);
 
 	return ret ? : crtc_mask;
@@ -1550,7 +1550,7 @@ static void drm_atomic_private_obj_print_state(struct drm_printer *p,
  *
  * It mirrors drm_atomic_print_new_state() directly.
  */
-void vs_drm_atomic_print_old_state(const struct drm_atomic_state *state, struct drm_printer *p)
+void vs_drm_atomic_print_old_state(const struct drm_atomic_commit *state, struct drm_printer *p)
 {
 	struct drm_plane *plane;
 	struct drm_plane_state *plane_state;

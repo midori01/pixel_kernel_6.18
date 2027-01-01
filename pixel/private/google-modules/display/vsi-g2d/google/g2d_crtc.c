@@ -114,12 +114,12 @@ static int g2d_crtc_atomic_get_property(struct drm_crtc *crtc, const struct drm_
 	return 0;
 }
 
-static int g2d_crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static int g2d_crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	return 0;
 }
 
-static void g2d_crtc_atomic_flush(struct drm_crtc *crtc, struct drm_atomic_state *old_crtc_state)
+static void g2d_crtc_atomic_flush(struct drm_crtc *crtc, struct drm_atomic_commit *old_crtc_state)
 {
 	struct g2d_crtc *g2d_crtc = to_g2d_crtc(crtc);
 	struct drm_device *drm = crtc->dev;
@@ -138,7 +138,7 @@ static void g2d_crtc_atomic_flush(struct drm_crtc *crtc, struct drm_atomic_state
 	g2d_crtc->funcs->commit(g2d_crtc->dev, crtc);
 }
 
-static void g2d_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static void g2d_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	struct g2d_crtc *g2d_crtc = to_g2d_crtc(crtc);
 
@@ -150,7 +150,7 @@ static void g2d_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_stat
 	g2d_crtc->funcs->enable(g2d_crtc->dev, crtc);
 }
 
-static void g2d_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static void g2d_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	struct g2d_crtc *g2d_crtc = to_g2d_crtc(crtc);
 

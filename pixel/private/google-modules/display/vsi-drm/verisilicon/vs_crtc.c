@@ -526,7 +526,7 @@ static int vs_crtc_atomic_get_property(struct drm_crtc *crtc, const struct drm_c
 	return 0;
 }
 
-int vs_crtc_resume(struct drm_atomic_state *suspend_state, struct drm_modeset_acquire_ctx *ctx)
+int vs_crtc_resume(struct drm_atomic_commit *suspend_state, struct drm_modeset_acquire_ctx *ctx)
 {
 	return drm_atomic_helper_commit_duplicated_state(suspend_state, ctx);
 }
@@ -538,19 +538,19 @@ int vs_crtc_resume(struct drm_atomic_state *suspend_state, struct drm_modeset_ac
  * @ctx: lock context for use in grabbing current state
  * Return: a duplication of the current state, but with crtc forced active
  */
-static struct drm_atomic_state *vs_duplicate_active_crtc_state(struct vs_crtc *vs_crtc,
+static struct drm_atomic_commit *vs_duplicate_active_crtc_state(struct vs_crtc *vs_crtc,
 							       struct drm_modeset_acquire_ctx *ctx)
 {
 	struct drm_crtc *crtc = &vs_crtc->base;
 	struct drm_device *dev = crtc->dev;
-	struct drm_atomic_state *state;
+	struct drm_atomic_commit *state;
 	struct drm_crtc_state *crtc_state;
 	struct vs_crtc_state *vs_crtc_state;
 	struct drm_connector *connector;
 	struct drm_connector_state *conn_state;
 	int err, i;
 
-	state = drm_atomic_state_alloc(dev);
+	state = drm_atomic_commit_alloc(dev);
 	if (!state)
 		return ERR_PTR(-ENOMEM);
 
@@ -598,21 +598,21 @@ static struct drm_atomic_state *vs_duplicate_active_crtc_state(struct vs_crtc *v
 
 free_state:
 	if (err < 0) {
-		drm_atomic_state_put(state);
+		drm_atomic_commit_put(state);
 		state = ERR_PTR(err);
 	}
 
 	return state;
 }
 
-struct drm_atomic_state *vs_crtc_suspend(struct vs_crtc *vs_crtc,
+struct drm_atomic_commit *vs_crtc_suspend(struct vs_crtc *vs_crtc,
 					 struct drm_modeset_acquire_ctx *ctx)
 {
 	int ret, i;
 	struct drm_crtc *crtc = &vs_crtc->base;
 	struct drm_crtc_state *crtc_state;
 	struct vs_crtc_state *vs_crtc_state;
-	struct drm_atomic_state *state, *suspend_state;
+	struct drm_atomic_commit *state, *suspend_state;
 	struct drm_connector *conn;
 	struct drm_connector_state *conn_state;
 	struct drm_plane *plane;
@@ -624,9 +624,9 @@ struct drm_atomic_state *vs_crtc_suspend(struct vs_crtc *vs_crtc,
 		return suspend_state;
 
 	/* create a new state to move into */
-	state = drm_atomic_state_alloc(crtc->dev);
+	state = drm_atomic_commit_alloc(crtc->dev);
 	if (!state) {
-		drm_atomic_state_put(suspend_state);
+		drm_atomic_commit_put(suspend_state);
 		return ERR_PTR(-ENOMEM);
 	}
 	state->acquire_ctx = ctx;
@@ -685,17 +685,17 @@ retry:
 	ret = drm_atomic_commit(state);
 out:
 	if (ret == -EDEADLK) {
-		drm_atomic_state_clear(state);
+		drm_atomic_commit_clear(state);
 		ret = drm_modeset_backoff(ctx);
 		if (!ret)
 			goto retry;
 	}
 	if (ret) {
-		drm_atomic_state_put(suspend_state);
+		drm_atomic_commit_put(suspend_state);
 		suspend_state = ERR_PTR(ret);
 	}
 
-	drm_atomic_state_put(state);
+	drm_atomic_commit_put(state);
 
 	return suspend_state;
 }
@@ -1348,7 +1348,7 @@ void vs_crtc_record_frame_timeout(struct vs_crtc *vs_crtc, int old_te_count,
 	}
 }
 
-void vs_crtc_wait_for_flip_done(struct drm_crtc *crtc, struct drm_atomic_state *state)
+void vs_crtc_wait_for_flip_done(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	struct drm_crtc_state *new_crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
 	struct drm_crtc_state *old_crtc_state = drm_atomic_get_old_crtc_state(state, crtc);
@@ -1454,7 +1454,7 @@ static bool vs_crtc_is_active_modeset(struct drm_crtc *crtc)
 	return is_active_modeset;
 }
 
-static void vs_crtc_enter_power_on(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static void vs_crtc_enter_power_on(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	int ret;
 	struct vs_crtc *vs_crtc = to_vs_crtc(crtc);
@@ -1492,7 +1492,7 @@ static void vs_crtc_enter_power_on(struct drm_crtc *crtc, struct drm_atomic_stat
 	DPU_ATRACE_END(__func__);
 }
 
-static void vs_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static void vs_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	struct vs_crtc *vs_crtc = to_vs_crtc(crtc);
 	struct device *dev = vs_crtc->dev;
@@ -1594,7 +1594,7 @@ static void vs_crtc_enter_psr(struct drm_crtc *crtc, struct drm_crtc_state *old_
 	DPU_ATRACE_END(__func__);
 }
 
-static void vs_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static void vs_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	struct vs_crtc *vs_crtc = to_vs_crtc(crtc);
 	struct device *dev = vs_crtc->dev;
@@ -1628,7 +1628,7 @@ static void vs_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_stat
 	DPU_ATRACE_END(__func__);
 }
 
-static void vs_crtc_atomic_begin(struct drm_crtc *crtc, struct drm_atomic_state *old_state)
+static void vs_crtc_atomic_begin(struct drm_crtc *crtc, struct drm_atomic_commit *old_state)
 {
 	struct vs_crtc *vs_crtc = to_vs_crtc(crtc);
 	struct vs_crtc_state *vs_crtc_state = to_vs_crtc_state(crtc->state);
@@ -1650,7 +1650,7 @@ static void vs_crtc_atomic_begin(struct drm_crtc *crtc, struct drm_atomic_state 
 		vs_crtc->funcs->config(dev, crtc);
 }
 
-static void vs_crtc_atomic_flush(struct drm_crtc *crtc, struct drm_atomic_state *old_state)
+static void vs_crtc_atomic_flush(struct drm_crtc *crtc, struct drm_atomic_commit *old_state)
 {
 	struct vs_crtc *vs_crtc = to_vs_crtc(crtc);
 	struct vs_crtc_state *vs_crtc_state = to_vs_crtc_state(crtc->state);
@@ -1688,7 +1688,7 @@ static void vs_crtc_atomic_flush(struct drm_crtc *crtc, struct drm_atomic_state 
 	}
 }
 
-static bool is_self_refresh_aware(struct device *dev, struct drm_atomic_state *state,
+static bool is_self_refresh_aware(struct device *dev, struct drm_atomic_commit *state,
 				  struct drm_crtc_state *crtc_state)
 {
 	int i;
@@ -1715,7 +1715,7 @@ static bool is_self_refresh_aware(struct device *dev, struct drm_atomic_state *s
 	return self_refresh_aware;
 }
 
-int vs_crtc_check_power_state(struct drm_atomic_state *state, struct drm_crtc *crtc,
+int vs_crtc_check_power_state(struct drm_atomic_commit *state, struct drm_crtc *crtc,
 			      struct drm_crtc_state *crtc_state)
 {
 	int ret;
@@ -1907,7 +1907,7 @@ void vs_crtc_trigger_panel_dsi_coredump(struct vs_crtc *vs_crtc,
 
 static void vs_crtc_update_secure_plane_mask(struct drm_crtc *crtc,
 					     struct drm_crtc_state *crtc_state,
-					     struct drm_atomic_state *state)
+					     struct drm_atomic_commit *state)
 {
 	struct drm_device *drm_dev = crtc->dev;
 	struct vs_crtc_state *vs_crtc_state = to_vs_crtc_state(crtc_state);
@@ -1933,7 +1933,7 @@ static void vs_crtc_update_secure_plane_mask(struct drm_crtc *crtc,
 	}
 }
 
-static int vs_crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_state *state)
+static int vs_crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	int ret;
 	struct vs_crtc *vs_crtc = to_vs_crtc(crtc);

@@ -406,7 +406,6 @@ struct dw_mipi_dsi2h {
 	bool force_set_datarate;
 	// Whether enable dynamic hs_clk switch or not
 	bool dynamic_hs_clk_en;
-	u32 reconf;
 	u32 lp2hs_time;
 	u32 hs2lp_time;
 	u32 ulps_wakeup_time;

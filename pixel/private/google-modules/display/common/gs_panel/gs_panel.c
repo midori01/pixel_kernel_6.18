@@ -11,6 +11,7 @@
 #include "gs_panel/gs_panel.h"
 
 #include <linux/delay.h>
+#include <linux/fb.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/of_gpio.h>
@@ -1734,7 +1735,7 @@ static void gs_panel_common_work(struct work_struct *work)
 			      msecs_to_jiffies(ctx->common_work.delay_ms));
 }
 
-void gs_panel_update_lhbm_hist_data_helper(struct gs_panel *ctx, struct drm_atomic_state *state,
+void gs_panel_update_lhbm_hist_data_helper(struct gs_panel *ctx, struct drm_atomic_commit *state,
 					   bool enabled,
 					   enum gs_drm_connector_lhbm_hist_roi_type roi_type,
 					   int circle_d, int circle_r)
@@ -2454,7 +2455,14 @@ int gs_dsi_panel_common_init(struct mipi_dsi_device *dsi, struct gs_panel *ctx)
 	spin_lock_init(&ctx->spinlock_err_fg);
 
 	/* Initialize panel */
-	drm_panel_init(&ctx->base, dev, ctx->desc->panel_func, DRM_MODE_CONNECTOR_DSI);
+	INIT_LIST_HEAD(&ctx->base.list);
+	INIT_LIST_HEAD(&ctx->base.followers);
+	mutex_init(&ctx->base.follower_lock);
+	/* The bridge owns the memory, base.container stays NULL */
+	kref_init(&ctx->base.refcount);
+	ctx->base.dev = dev;
+	ctx->base.funcs = ctx->desc->panel_func;
+	ctx->base.connector_type = DRM_MODE_CONNECTOR_DSI;
 
 	/* Add the panel officially */
 	drm_panel_add(&ctx->base);

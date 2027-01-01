@@ -815,7 +815,7 @@ OSLinuxUnmapPageInCPUMapping(PMR *psPMR, struct vm_area_struct *ps_vma, IMG_UINT
 	                (unsigned long long) ps_vma->vm_start,
 	                (unsigned long long) ps_vma->vm_start + ui64OffsetBytes));
 
-	zap_vma_ptes(ps_vma, ps_vma->vm_start + ui64OffsetBytes, PAGE_SIZE);
+	zap_special_vma_range(ps_vma, ps_vma->vm_start + ui64OffsetBytes, PAGE_SIZE);
 
 
 #if defined(PVRSRV_ENABLE_PROCESS_STATS) && defined(PVRSRV_ENABLE_MEMORY_STATS)

@@ -10,7 +10,7 @@
 struct g2d_plane;
 struct g2d_plane_funcs {
 	void (*update)(struct g2d_sc *sc, struct g2d_plane *g2d_plane,
-		       struct drm_atomic_state *state);
+		       struct drm_atomic_commit *state);
 	int (*check)(struct drm_device *dev, struct g2d_plane *plane,
 		     struct drm_plane_state *state);
 };

@@ -391,7 +391,7 @@ static void update_roi(struct g2d_sc *sc, u8 id, struct drm_plane_state *plane_s
 }
 
 static void update_plane_y2r(struct g2d_sc *sc, u8 id, struct drm_plane_state *plane_state,
-			     struct drm_atomic_state *state)
+			     struct drm_atomic_commit *state)
 {
 	struct sc_hw_y2r y2r_conf = { 0 };
 
@@ -668,7 +668,7 @@ void g2d_wb_hw_commit(struct g2d_writeback_connector *g2d_wb_connector, struct d
 }
 
 static void update_plane(struct g2d_sc *sc, struct g2d_plane *g2d_plane,
-			 struct drm_atomic_state *state)
+			 struct drm_atomic_commit *state)
 {
 	struct drm_plane_state *plane_state = g2d_plane->base.state;
 

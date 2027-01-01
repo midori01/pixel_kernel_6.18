@@ -128,7 +128,7 @@ static void wb_connector_cleanup_writeback_job(struct drm_writeback_connector *c
 }
 
 static void wb_connector_atomic_commit(struct drm_connector *connector,
-				       struct drm_atomic_state *atomic_state)
+				       struct drm_atomic_commit *atomic_state)
 {
 	struct drm_framebuffer *fb;
 	struct drm_connector_state *state =
@@ -412,7 +412,7 @@ static int wb_encoder_atomic_check(struct drm_encoder *encoder, struct drm_crtc_
 	return vs_wb_connector->funcs->check(vs_wb_connector, fb, &crtc_state->mode, conn_state);
 }
 
-static void wb_encoder_atomic_disable(struct drm_encoder *encoder, struct drm_atomic_state *state)
+static void wb_encoder_atomic_disable(struct drm_encoder *encoder, struct drm_atomic_commit *state)
 {
 	struct drm_writeback_connector *wb_connector =
 		container_of(encoder, struct drm_writeback_connector, encoder);

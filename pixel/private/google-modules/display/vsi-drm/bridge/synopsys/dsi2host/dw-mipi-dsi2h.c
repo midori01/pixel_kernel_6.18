@@ -2146,7 +2146,7 @@ void dw_dsi2h_import_device(struct dw_mipi_dsi2h *dsi2h,
 static bool is_active_modeset(struct drm_bridge *bridge, struct drm_bridge_state *bridge_state)
 {
 	struct dw_mipi_dsi2h *dsi2h = bridge_to_dsi(bridge);
-	struct drm_atomic_state *state = bridge_state->base.state;
+	struct drm_atomic_commit *state = bridge_state->base.state;
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *new_crtc_state;
 	bool is_active_modeset = false;
@@ -2177,7 +2177,7 @@ static bool is_seamless_modeset(struct drm_bridge *bridge,
 {
 	struct dw_mipi_dsi2h *dsi2h = bridge_to_dsi(bridge);
 	struct dsi2h_bridge_state *dsi2h_state = to_dsi2h_bridge_state(bridge_state);
-	struct drm_atomic_state *state = bridge_state->base.state;
+	struct drm_atomic_commit *state = bridge_state->base.state;
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *new_crtc_state;
 
@@ -2244,22 +2244,15 @@ static void dw_mipi_dsi2h_atomic_destroy_state(struct drm_bridge *bridge,
 
 	kfree(dsi2h_state);
 }
-static struct drm_bridge_state *dw_mipi_dsi2h_atomic_reset(struct drm_bridge *bridge)
-
+static struct drm_bridge_state *dw_mipi_dsi2h_atomic_create_state(struct drm_bridge *bridge)
 {
 	struct dsi2h_bridge_state *dsi2h_state;
 
-	if (bridge->base.state) {
-		struct drm_bridge_state *bridge_state =
-			drm_priv_to_bridge_state(bridge->base.state);
-
-		dw_mipi_dsi2h_atomic_destroy_state(bridge, bridge_state);
-	}
 	dsi2h_state = kzalloc(sizeof(*dsi2h_state), GFP_KERNEL);
 	if (!dsi2h_state)
 		return ERR_PTR(-ENOMEM);
 
-	__drm_atomic_helper_bridge_reset(bridge, &dsi2h_state->base);
+	__drm_atomic_helper_bridge_state_init(&dsi2h_state->base, bridge);
 
 	return &dsi2h_state->base;
 }
@@ -2317,7 +2310,7 @@ static int dw_mipi_dsi2h_atomic_check(struct drm_bridge *bridge,
 }
 
 static void dw_mipi_dsi2h_bridge_atomic_enable(struct drm_bridge *bridge,
-					       struct drm_atomic_state *state)
+					       struct drm_atomic_commit *state)
 {
 	int ret;
 	struct dw_mipi_dsi2h *dsi2h = bridge_to_dsi(bridge);
@@ -2409,11 +2402,7 @@ static void dw_mipi_dsi2h_bridge_atomic_enable(struct drm_bridge *bridge,
 
 	if (dsi2h->psr_rpm_on) {
 		/* remove extra vote taken to keep runtime pm on during psr */
-		ret = pm_runtime_put(dsi2h->dev);
-		if (unlikely(ret < 0))
-			dev_err(dsi2h->dev, "failed to runtime disable out of psr, ret = %d\n",
-				ret);
-
+		pm_runtime_put(dsi2h->dev);
 		dsi2h->psr_rpm_on = false;
 	}
 
@@ -2443,7 +2432,7 @@ static void dw_mipi_dsi2h_bridge_atomic_enable(struct drm_bridge *bridge,
  * This function is part of the DRM atomic modesetting API for bridges.
  */
 static void dw_mipi_dsi2h_bridge_atomic_post_disable(struct drm_bridge *bridge,
-						     struct drm_atomic_state *state)
+						     struct drm_atomic_commit *state)
 {
 	int ret;
 	struct dw_mipi_dsi2h *dsi2h = bridge_to_dsi(bridge);
@@ -2770,7 +2759,7 @@ static const struct drm_bridge_funcs dw_mipi_dsi2h_bridge_funcs = {
 	.atomic_check = dw_mipi_dsi2h_atomic_check,
 	.atomic_duplicate_state = dw_mipi_dsi2h_atomic_duplicate_state,
 	.atomic_destroy_state = dw_mipi_dsi2h_atomic_destroy_state,
-	.atomic_reset = dw_mipi_dsi2h_atomic_reset,
+	.atomic_create_state = dw_mipi_dsi2h_atomic_create_state,
 };
 
 static int dw_mipi_dsi2h_regmap_fields_init(struct dw_mipi_dsi2h *dsi2h)

@@ -541,7 +541,7 @@ static unsigned char vs_get_plane_number(struct drm_framebuffer *fb)
 	return info->num_planes;
 }
 
-static int vs_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_state *atomic_state)
+static int vs_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_commit *atomic_state)
 {
 	struct vs_plane *vs_plane = to_vs_plane(plane);
 	struct drm_plane_state *state = drm_atomic_get_new_plane_state(atomic_state, plane);
@@ -555,7 +555,7 @@ static int vs_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_stat
 	return vs_plane->funcs->check(vs_crtc->dev, vs_plane, state);
 }
 
-static void vs_plane_atomic_update(struct drm_plane *plane, struct drm_atomic_state *atomic_state)
+static void vs_plane_atomic_update(struct drm_plane *plane, struct drm_atomic_commit *atomic_state)
 {
 	unsigned char i, num_planes;
 	struct drm_framebuffer *fb;
@@ -579,7 +579,7 @@ static void vs_plane_atomic_update(struct drm_plane *plane, struct drm_atomic_st
 	vs_plane->funcs->update(vs_crtc->dev, vs_plane);
 }
 
-static void vs_plane_atomic_disable(struct drm_plane *plane, struct drm_atomic_state *atomic_state)
+static void vs_plane_atomic_disable(struct drm_plane *plane, struct drm_atomic_commit *atomic_state)
 {
 	struct vs_plane *vs_plane = to_vs_plane(plane);
 	struct vs_drm_private *priv = plane->dev->dev_private;

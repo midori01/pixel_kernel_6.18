@@ -58,11 +58,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <linux/module.h>
 #include <crypto/public_key.h>
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
 #include <linux/module_signature.h>
-#else
-#define PKEY_ID_PKCS7 2
-#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) */
 
 #include "signfw.h"
 #endif /* RGX_FW_SIGNED */
@@ -82,7 +78,7 @@ static int OSCheckSignature(const struct FirmwareSignatureHeader *psHeader, size
 		return -EBADMSG;
 	}
 
-	if (psHeader->ui8IDType != PKEY_ID_PKCS7)
+	if (psHeader->ui8IDType != MODULE_SIGNATURE_TYPE_PKCS7)
 	{
 		return -ENOPKG;
 	}
@@ -103,7 +99,7 @@ bool OSVerifyFirmware(OS_FW_IMAGE *psFWImage)
 	const struct firmware *psFW        = psFWImage->psFW;
 	const u8              *pui8FWData  = psFW->data;
 	size_t                uFWSize      = psFW->size;
-	uint32_t              ui32MagicLen = sizeof(MODULE_SIG_STRING) - 1;
+	uint32_t              ui32MagicLen = sizeof(MODULE_SIGNATURE_MARKER) - 1;
 	struct FirmwareSignatureHeader sHeader;
 	int                            err;
 
@@ -114,10 +110,10 @@ bool OSVerifyFirmware(OS_FW_IMAGE *psFWImage)
 
 	/*
 	 * Linux Kernel's sign-file utility is primarily intended for signing
-	 * modules, and so appends the MODULE_SIG_STRING magic at the end of
+	 * modules, and so appends the MODULE_SIGNATURE_MARKER magic at the end of
 	 * the signature. Only proceed with verification if this magic is found.
 	 */
-	if (memcmp(pui8FWData + uFWSize - ui32MagicLen, MODULE_SIG_STRING, ui32MagicLen) != 0)
+	if (memcmp(pui8FWData + uFWSize - ui32MagicLen, MODULE_SIGNATURE_MARKER, ui32MagicLen) != 0)
 	{
 		return false;
 	}

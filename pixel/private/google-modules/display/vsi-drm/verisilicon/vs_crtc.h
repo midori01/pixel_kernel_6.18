@@ -66,7 +66,7 @@ struct vs_crtc;
 
 struct vs_crtc_funcs {
 	void (*enable)(struct device *dev, struct drm_crtc *crtc,
-		       struct drm_atomic_state *atomic_state);
+		       struct drm_atomic_commit *atomic_state);
 	void (*disable)(struct device *dev, struct drm_crtc *crtc,
 			struct drm_crtc_state *old_state);
 #if IS_ENABLED(CONFIG_DEBUG_FS)
@@ -80,7 +80,7 @@ struct vs_crtc_funcs {
 	void (*enable_vblank)(struct vs_crtc *crtc, bool enable);
 	u32 (*get_vblank_count)(struct vs_crtc *crtc);
 	void (*commit)(struct device *dev, struct drm_crtc *crtc,
-		       struct drm_atomic_state *state);
+		       struct drm_atomic_commit *state);
 	int (*check)(struct device *dev, struct drm_crtc *crtc, struct drm_crtc_state *state);
 	int (*get_crtc_scanout_position)(struct device *dev, struct drm_crtc *crtc, u32 *position);
 };
@@ -335,7 +335,7 @@ struct vs_crtc {
 	unsigned long last_notify_dpu_underrun_time;
 };
 
-int vs_crtc_check_power_state(struct drm_atomic_state *state, struct drm_crtc *crtc,
+int vs_crtc_check_power_state(struct drm_atomic_commit *state, struct drm_crtc *crtc,
 			      struct drm_crtc_state *crtc_state);
 
 bool vs_display_get_crtc_scanoutpos(struct drm_device *dev, unsigned int crtc_id,
@@ -350,13 +350,13 @@ void vs_crtc_handle_frm_start(struct drm_crtc *crtc);
 int vs_crtc_get_ltm_hist(struct drm_file *file_priv, struct vs_crtc *crtc, struct dc_hw *hw,
 			 struct drm_vs_ltm_histogram_data *out);
 
-void vs_crtc_wait_for_flip_done(struct drm_crtc *crtc, struct drm_atomic_state *state);
+void vs_crtc_wait_for_flip_done(struct drm_crtc *crtc, struct drm_atomic_commit *state);
 void vs_crtc_store_ltm_hist_dma_addr(struct device *dev, u8 hw_id, dma_addr_t addr);
 dma_addr_t vs_crtc_get_ltm_hist_dma_addr(struct device *dev, u8 hw_id);
 
-struct drm_atomic_state *vs_crtc_suspend(struct vs_crtc *vs_crtc,
+struct drm_atomic_commit *vs_crtc_suspend(struct vs_crtc *vs_crtc,
 					 struct drm_modeset_acquire_ctx *ctx);
-int vs_crtc_resume(struct drm_atomic_state *suspend_state, struct drm_modeset_acquire_ctx *ctx);
+int vs_crtc_resume(struct drm_atomic_commit *suspend_state, struct drm_modeset_acquire_ctx *ctx);
 void vs_crtc_record_frame_timeout(struct vs_crtc *vs_crtc, int old_te_count,
 				  struct drm_crtc_state *old_crtc_state,
 				  unsigned long wait_time_jiffies, bool during_disable);

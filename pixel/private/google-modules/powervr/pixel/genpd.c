@@ -278,7 +278,7 @@ static PVRSRV_ERROR pre_power_state(IMG_HANDLE sys_data,
 		SBBM_SIGNAL_UPDATE(SBB_SIG_GPU_POWERING_OFF, 0);
 		ATRACE_BEGIN("GPU power-off ON->OFF");
 
-		POWER_DOWN_DOMAIN("GPU", pm_runtime_put, pixel_dev->dev);
+		pm_runtime_put(pixel_dev->dev);
 
 		POWER_DOWN_DOMAIN("SSWRP", pm_runtime_put_sync_suspend, pixel_dev->sswrp_gpu_pd);
 
@@ -379,8 +379,7 @@ static PVRSRV_ERROR post_power_state(IMG_HANDLE sys_data,
 		 * even if it fails.  Therefore we always need to decrement it again
 		 * here, if the power transition as a whole failed.
 		 */
-		ret = pm_runtime_put(pixel_dev->sswrp_gpu_pd);
-		(void)ret;
+		pm_runtime_put(pixel_dev->sswrp_gpu_pd);
 	}
 
 	return err;

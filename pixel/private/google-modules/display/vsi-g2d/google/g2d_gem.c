@@ -10,6 +10,7 @@
 #include <drm/drm_gem.h>
 #include <drm/drm_device.h>
 #include <drm/drm_prime.h>
+#include <drm/drm_print.h>
 
 #include "g2d_gem.h"
 

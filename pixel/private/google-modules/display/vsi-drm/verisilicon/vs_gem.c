@@ -10,6 +10,7 @@
 #include <asm/set_memory.h>
 
 #include <drm/drm_drv.h>
+#include <drm/drm_print.h>
 #include "drm/vs_drm.h"
 #include "vs_drv.h"
 #include "vs_gem.h"

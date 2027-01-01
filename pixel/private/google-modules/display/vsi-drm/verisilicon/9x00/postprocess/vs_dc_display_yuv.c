@@ -166,10 +166,10 @@ VS_DC_BLOB_PROPERTY_PROTO(uv_downsample_proto, "DOWN_SAMPLE", struct drm_vs_ds_c
 bool vs_dc_register_display_r2y_states(struct vs_dc_property_state_group *states,
 				       const struct vs_display_info *info)
 {
-	if (info->color_formats & (DRM_COLOR_FORMAT_YCBCR422 | DRM_COLOR_FORMAT_YCBCR420))
+	if (info->color_formats & (BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422) | BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420)))
 		__ERR_CHECK(vs_dc_property_register_state(states, &uv_downsample_proto), on_error);
 	if (info->color_formats &
-	    (DRM_COLOR_FORMAT_YCBCR444 | DRM_COLOR_FORMAT_YCBCR422 | DRM_COLOR_FORMAT_YCBCR420))
+	    (BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444) | BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR422) | BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR420)))
 		__ERR_CHECK(vs_dc_property_register_state(states, &r2y_proto), on_error);
 	return true;
 on_error:

@@ -67,7 +67,7 @@ static void g2d_plane_destroy_state(struct drm_plane *plane, struct drm_plane_st
 	kfree(g2d_plane_state);
 }
 
-static int g2d_plane_helper_atomic_check(struct drm_plane *plane, struct drm_atomic_state *state)
+static int g2d_plane_helper_atomic_check(struct drm_plane *plane, struct drm_atomic_commit *state)
 {
 	struct drm_plane_state *plane_state;
 	struct drm_framebuffer *fb;
@@ -94,7 +94,7 @@ static int g2d_plane_helper_atomic_check(struct drm_plane *plane, struct drm_ato
 	return ret;
 }
 
-static void g2d_plane_helper_atomic_update(struct drm_plane *plane, struct drm_atomic_state *state)
+static void g2d_plane_helper_atomic_update(struct drm_plane *plane, struct drm_atomic_commit *state)
 {
 	struct drm_device *drm = plane->dev;
 	struct g2d_plane *g2d_plane = to_g2d_plane(plane);
@@ -116,7 +116,7 @@ static void g2d_plane_helper_atomic_update(struct drm_plane *plane, struct drm_a
 	g2d_plane->funcs->update(g2d_device->sc, g2d_plane, state);
 }
 
-static void g2d_plane_helper_atomic_disable(struct drm_plane *plane, struct drm_atomic_state *state)
+static void g2d_plane_helper_atomic_disable(struct drm_plane *plane, struct drm_atomic_commit *state)
 {
 	dev_info(plane->dev->dev, "g2d_plane_atomic_disable");
 }

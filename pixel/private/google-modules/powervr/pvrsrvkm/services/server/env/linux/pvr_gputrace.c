@@ -44,6 +44,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <linux/fs.h>
 #include <linux/trace_events.h>
 #if defined(__linux__) && (defined(PVRSRV_ANDROID_TRACE_GPU_WORK_PERIOD) || defined(PVRSRV_TRACE_ROGUE_EVENTS))
+#include <linux/sched/coredump.h>
 #include <linux/sched/task.h>
 #endif
 
@@ -1199,7 +1200,7 @@ static bool _GpuTraceGetAppInfo(IMG_UINT32 ui32PID, IMG_UINT32 *pui32UID)
 	/* Get Debuggable Status */
 	psMm = get_task_mm(psTask);
 	if (psMm) {
-		bDebuggable = get_dumpable(psMm) > 0;
+		bDebuggable = task_exec_state_get_dumpable(psTask) > TASK_DUMPABLE_OFF;
 		mmput(psMm);
 	}
 

@@ -19,7 +19,7 @@
 /**
  * struct drm_state_history_record - a record of most recent states
  *
- * Keeps references to struct drm_atomic_state objects in a small ring buffer,
+ * Keeps references to struct drm_atomic_commit objects in a small ring buffer,
  * such that their contents may be dumped by vs_drm_recorded_states_prepare()
  *
  * @state_ringbuf: ring buffer of previous states
@@ -27,7 +27,7 @@
  * @state_ringbuf_mutex: mutex controlling access to the other members
  */
 struct drm_state_history_record {
-	struct drm_atomic_state *state_ringbuf[VS_RECORD_STATE_MAX];
+	struct drm_atomic_commit *state_ringbuf[VS_RECORD_STATE_MAX];
 	int state_ringbuf_idx; /* the next spot to store a state */
 	struct mutex state_ringbuf_mutex;
 };
@@ -76,7 +76,7 @@ void vs_drm_destroy_state_history_record(struct drm_device *drm_dev)
 		mutex_lock(&sh_record->state_ringbuf_mutex);
 		for (i = 0; i < VS_RECORD_STATE_MAX; i++) {
 			if (sh_record->state_ringbuf[i]) {
-				drm_atomic_state_put(sh_record->state_ringbuf[i]);
+				drm_atomic_commit_put(sh_record->state_ringbuf[i]);
 				sh_record->state_ringbuf[i] = NULL;
 			}
 		}
@@ -90,9 +90,9 @@ void vs_drm_destroy_state_history_record(struct drm_device *drm_dev)
 /* State Tracking and Dumping */
 
 #if IS_ENABLED(CONFIG_VERISILICON_RECORD_DRM_STATE)
-void vs_drm_record_state(struct drm_atomic_state *state)
+void vs_drm_record_state(struct drm_atomic_commit *state)
 {
-	struct drm_atomic_state *state_to_drop;
+	struct drm_atomic_commit *state_to_drop;
 	struct drm_state_history_record *sh_record;
 
 	if (!state)
@@ -107,22 +107,22 @@ void vs_drm_record_state(struct drm_atomic_state *state)
 	/* clear old contents */
 	state_to_drop = sh_record->state_ringbuf[sh_record->state_ringbuf_idx];
 	if (state_to_drop != NULL)
-		drm_atomic_state_put(state_to_drop);
+		drm_atomic_commit_put(state_to_drop);
 
 	/* put new state in */
-	sh_record->state_ringbuf[sh_record->state_ringbuf_idx] = drm_atomic_state_get(state);
+	sh_record->state_ringbuf[sh_record->state_ringbuf_idx] = drm_atomic_commit_get(state);
 
 	/* increment ringbuf idx */
 	sh_record->state_ringbuf_idx = (sh_record->state_ringbuf_idx + 1) % VS_RECORD_STATE_MAX;
 	mutex_unlock(&sh_record->state_ringbuf_mutex);
 }
 #else
-void vs_drm_record_state(struct drm_atomic_state *state)
+void vs_drm_record_state(struct drm_atomic_commit *state)
 {
 }
 #endif
 
-static size_t __dump_old_state(char *buffer, size_t count, struct drm_atomic_state *old_state)
+static size_t __dump_old_state(char *buffer, size_t count, struct drm_atomic_commit *old_state)
 {
 	struct drm_print_iterator iter;
 	struct drm_printer p;
@@ -139,7 +139,7 @@ static size_t __dump_old_state(char *buffer, size_t count, struct drm_atomic_sta
 }
 
 static int dump_old_state(char **out_buffer, size_t *out_buffer_size,
-			  struct drm_atomic_state *old_state)
+			  struct drm_atomic_commit *old_state)
 {
 	size_t count;
 
@@ -230,7 +230,7 @@ static int vs_drm_dump_recorded_states(char **out_buffers, size_t *out_buffer_si
 	int out_buffer_count = 0;
 	struct vs_drm_private *priv = drm_dev->dev_private;
 	struct drm_state_history_record *sh_record = priv->sh_record;
-	struct drm_atomic_state *state_to_dump;
+	struct drm_atomic_commit *state_to_dump;
 	int i;
 	int ret;
 

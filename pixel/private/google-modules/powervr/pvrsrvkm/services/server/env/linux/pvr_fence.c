@@ -181,15 +181,20 @@ pvr_fence_context_fences_dump(struct pvr_fence_context *fctx,
 			const char *timeline_value = "unknown timeline value";
 			const char *fence_value = "unknown fence value";
 			const struct pvr_fence_print_ops *print_ops = pvr_fence_get_print_ops(pvr_fence->fence);
+			const char __rcu *timeline_name, *driver_name;
 
 			print_ops->timeline_value_str(fence, value, sizeof(value));
 			timeline_value = value;
 
+			rcu_read_lock();
+			timeline_name = dma_fence_timeline_name(fence);
+			driver_name = dma_fence_driver_name(fence);
 			PVR_DUMPDEBUG_LOG(pfnDumpDebugPrintf, pvDumpDebugFile,
 					  " | %s: %s (driver: %s)",
-					  fence->ops->get_timeline_name(fence),
+					  rcu_dereference(timeline_name),
 					  timeline_value,
-					  fence->ops->get_driver_name(fence));
+					  rcu_dereference(driver_name));
+			rcu_read_unlock();
 
 			print_ops->fence_value_str(fence, value, sizeof(value));
 			fence_value = value;

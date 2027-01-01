@@ -78,7 +78,8 @@ static struct notifier_block dptx_audio_nb = {
 static int dptx_audio_hw_params_get(struct snd_kcontrol *kcontrol,
 		struct snd_ctl_elem_value *ucontrol)
 {
-	struct device *dev = snd_soc_kcontrol_component(kcontrol)->dev;
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct device *dev = component->dev;
 	struct dptx_audio_data *pdata = dev_get_drvdata(dev);
 	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
 	int param = mc->reg;
