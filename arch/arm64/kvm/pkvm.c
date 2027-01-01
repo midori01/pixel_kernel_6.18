@@ -73,6 +73,7 @@ static unsigned long pkvm_hyp_reclaimable(enum pkvm_topup_id id);
 
 static enum {
 	PKVM_HOST_S2_CMA,
+	PKVM_HOST_S2_GCMA,
 	PKVM_HOST_S2_CARVEOUT,
 } host_s2_mode;
 
@@ -92,6 +93,8 @@ static int __init early_kvm_arm_host_s2_cfg(char *arg)
 			host_s2_mode = PKVM_HOST_S2_CARVEOUT;
 		else if (!strcmp(opt, "cma"))
 			host_s2_mode = PKVM_HOST_S2_CMA;
+		else if (IS_ENABLED(CONFIG_GCMA) && !strcmp(opt, "gcma"))
+			host_s2_mode = PKVM_HOST_S2_GCMA;
 		else if (!strncmp(opt, "keep=", 5))
 			host_s2_cma_keep = memparse(opt + 5, NULL);
 		else
@@ -143,9 +146,9 @@ static void __init pkvm_host_stage2_drain(void)
 	kvm_info("Shrunk Hyp Reserved memory by %lu MiB\n", reclaimed >> (20 - PAGE_SHIFT));
 }
 
-static void *__host_stage2_alloc(void *mc, unsigned long order)
+static void *__host_stage2_alloc(void *arg, unsigned long order)
 {
-	struct page *p = cma_alloc(host_s2_cma, 1, 0, true);
+	struct page *p = __cma_alloc(host_s2_cma, 1, 0, *(gfp_t *)arg | __GFP_NOWARN);
 
 	if (!p)
 		return NULL;
@@ -158,13 +161,18 @@ static void __host_stage2_free(void *virt, void *arg, unsigned long order)
 	WARN_ON(!cma_release(host_s2_cma, virt_to_page(virt), 1));
 }
 
-int pkvm_host_stage2_topup(void)
+int pkvm_host_stage2_topup(gfp_t gfp)
 {
 	struct kvm_hyp_memcache mc;
 	int ret;
 
+	if (host_s2_mode == PKVM_HOST_S2_GCMA)
+		gfp = GFP_ATOMIC;
+	else if (!gfpflags_allow_blocking(gfp))
+		return -EINVAL;
+
 	init_hyp_memcache(&mc);
-	ret = __topup_hyp_memcache(&mc, 3, __host_stage2_alloc, kvm_host_pa, NULL, 0);
+	ret = __topup_hyp_memcache(&mc, 3, __host_stage2_alloc, kvm_host_pa, &gfp, 0);
 	if (ret && !mc.nr_pages)
 		return ret;
 
@@ -413,7 +421,7 @@ again:
 	 * carveout with a CMA region as it has the same alignment requirements.
 	 */
 	ret = cma_init_reserved_mem(hyp_mem_base, hyp_mem_size, 0, "pkvm,host_s2_cma",
-				    &host_s2_cma, false);
+				    &host_s2_cma, host_s2_mode == PKVM_HOST_S2_GCMA);
 	if (ret) {
 		kvm_err("Failed to init CMA region for host stage-2 (%d)\n", ret);
 		return;
@@ -1795,7 +1803,7 @@ int pkvm_handle_hyp_req(struct pkvm_hyp_req *req, struct kvm_vcpu *vcpu, void *a
 		atomic64_add(nr_pages << PAGE_SHIFT, &vcpu->kvm->stat.protected_hyp_mem);
 		break;
 	case PKVM_HYP_REQ_MEM_HOST_S2:
-		ret = pkvm_host_stage2_topup();
+		ret = pkvm_host_stage2_topup(arg ? *(gfp_t *)arg : GFP_KERNEL);
 		break;
 	}
 
