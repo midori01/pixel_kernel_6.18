@@ -201,7 +201,6 @@ device_build(
     # TODO: b/447013182 - Remove unused modules.
     system_dlkm_modules = [
         # keep sorted
-        gki_module("drivers/android/binder/rust_binder.ko"),
         gki_module("drivers/block/virtio_blk.ko"),
         gki_module("drivers/bluetooth/btbcm.ko"),
         gki_module("drivers/bluetooth/btqca.ko"),
@@ -231,7 +230,6 @@ device_build(
         gki_module("drivers/net/usb/rtl8150.ko"),
         gki_module("drivers/net/usb/usbnet.ko"),
         gki_module("drivers/net/wwan/wwan.ko"),
-        gki_module("drivers/power/sequencing/pwrseq-core.ko"),
         gki_module("drivers/pps/pps_core.ko"),
         gki_module("drivers/ptp/ptp.ko"),
         gki_module("drivers/usb/class/cdc-acm.ko"),
@@ -241,6 +239,7 @@ device_build(
         gki_module("drivers/virtio/virtio_pci.ko"),
         gki_module("drivers/virtio/virtio_pci_legacy_dev.ko"),
         gki_module("drivers/virtio/virtio_pci_modern_dev.ko"),
+        gki_module("fs/incfs/incrementalfs.ko"),
         gki_module("fs/netfs/netfs.ko"),
         gki_module("kernel/kheaders.ko"),
         gki_module("lib/crc/crc-ccitt.ko"),
@@ -263,6 +262,7 @@ device_build(
         gki_module("net/ieee802154/6lowpan/ieee802154_6lowpan.ko"),
         gki_module("net/ieee802154/ieee802154.ko"),
         gki_module("net/ieee802154/ieee802154_socket.ko"),
+        gki_module("net/ipv4/tcp_bbr.ko"),
         gki_module("net/l2tp/l2tp_core.ko"),
         gki_module("net/l2tp/l2tp_ppp.ko"),
         gki_module("net/mac802154/mac802154.ko"),
