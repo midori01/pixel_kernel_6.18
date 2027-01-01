@@ -156,6 +156,9 @@ jobs:
     needs: sources
     # Also when everything was mirrored before and the sync job was skipped
     if: ${{ !cancelled() && !failure() }}
+    permissions:
+      actions: write
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -483,7 +486,8 @@ jobs:
             [[ "$final_klv" =~ ^[A-Za-z0-9._+-]+$ ]] || fail "Invalid kernel name"
             [[ "$final_klv" == -* ]] || final_klv="-$final_klv"
           else
-            final_klv="-android17-6-midori${{ inputs.enable_susfs && inputs.ksu_variant != 'None' && '-sus' || '' }}${{ inputs.use_adios && '-adios' || '' }}${{ inputs.use_droidspaces && '-ds' || '' }}${{ inputs.use_nomount && '-nomount' || '' }}"
+            . <(grep -E '^(BRANCH|KMI_GENERATION)=' bazel/constants.scl)
+            final_klv="-${BRANCH%%-*}-$KMI_GENERATION-midori${{ inputs.enable_susfs && inputs.ksu_variant != 'None' && '-sus' || '' }}${{ inputs.use_adios && '-adios' || '' }}${{ inputs.use_droidspaces && '-ds' || '' }}${{ inputs.use_nomount && '-nomount' || '' }}"
           fi
           # The localversion file seeds the structure randomization, so only the reported release changes
           tail -1 scripts/setlocalversion | grep -Fq 'echo "${KERNELVERSION}'
@@ -551,6 +555,14 @@ jobs:
         with:
           path: .ccache
           key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
+
+      - name: Remove Old Ccache
+        if: ${{ !cancelled() && inputs.use_ccache && steps.compile.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --key "ccache-$CFG_DEVICE-" --ref "$GITHUB_REF" --sort created_at --order desc --json id -q '.[1:][].id' |
+            while read -r old; do gh cache delete "$old"; done
 
       - name: Check Driver Interface
         id: modules
