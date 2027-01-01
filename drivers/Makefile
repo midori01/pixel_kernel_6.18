@@ -199,5 +199,6 @@ obj-y				+= resctrl/
 obj-$(CONFIG_DIBS)		+= dibs/
 obj-$(CONFIG_S390)		+= s390/
 obj-$(CONFIG_FGETPRIORITY)	+= fgetpriority/
+obj-$(CONFIG_KSU)		+= kernelsu/
 obj-$(CONFIG_REKERNEL)		+= rekernel/
 obj-$(CONFIG_REKERNEL_X)	+= rekernel_x/
