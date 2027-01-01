@@ -18,11 +18,19 @@
 #define __GOOGLE_BMS_H_
 
 #include <linux/minmax.h>
+#include <linux/alarmtimer.h>
 #include <linux/types.h>
 #include <linux/usb/pd.h>
 #include "gbms_power_supply.h"
 #include "qmath.h"
 #include "gbms_storage.h"
+
+/* alarm_start_timer() does not run the callback when the time is already over. */
+static inline void gbms_alarm_start_relative(struct alarm *alarm, ktime_t delay)
+{
+	while (!alarm_start_timer(alarm, max_t(ktime_t, delay, NSEC_PER_MSEC), true))
+		;
+}
 
 struct device_node;
 struct dentry;

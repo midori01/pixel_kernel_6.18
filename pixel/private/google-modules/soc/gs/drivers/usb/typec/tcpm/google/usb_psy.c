@@ -171,7 +171,7 @@ struct usb_psy_data {
 void init_vote(struct usb_vote *vote, const char *reason,
 	       unsigned int priority, unsigned int val)
 {
-	strncpy(vote->reason, reason, sizeof(vote->reason));
+	strscpy_pad(vote->reason, reason);
 	vote->priority = priority;
 	vote->val = val;
 }
@@ -546,10 +546,10 @@ __must_hold(&usb->lock)
 			       usb->update_sdp_enum_timeout ?
 					SDP_ENUMERATION_TIMEOUT_MS :
 					SDP_ENUMERATION_TIMEOUT_FIRST_CONNECT_MS);
-		alarm_start_relative(&usb->sdp_timeout_alarm,
-				     ms_to_ktime(usb->update_sdp_enum_timeout ?
+		alarm_start_timer(&usb->sdp_timeout_alarm,
+				  ms_to_ktime(usb->update_sdp_enum_timeout ?
 					SDP_ENUMERATION_TIMEOUT_MS :
-					SDP_ENUMERATION_TIMEOUT_FIRST_CONNECT_MS));
+					SDP_ENUMERATION_TIMEOUT_FIRST_CONNECT_MS), true);
 	}
 }
 

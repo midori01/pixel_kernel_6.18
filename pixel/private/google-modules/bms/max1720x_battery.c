@@ -188,7 +188,7 @@ struct max1720x_chip {
 	int previous_qh;
 	int current_capacity;
 	int prev_charge_status;
-	char serial_number[30];
+	char serial_number[GBMS_MINF_LEN + 1];
 	bool offmode_charger;
 	s32 convgcfg_hysteresis;
 	int nb_convgcfg;
@@ -6358,12 +6358,12 @@ static void max17x0x_read_serial_number(struct max1720x_chip *chip)
 	if (sn_source == EEPROM_SN)
 		ret = gbms_storage_read(GBMS_TAG_MINF, buff, GBMS_MINF_LEN);
 	else if (sn_source == MAX1720X_SN)
-		ret = gbms_storage_read(GBMS_TAG_MXSN, buff, sizeof(chip->serial_number));
+		ret = gbms_storage_read(GBMS_TAG_MXSN, buff, GBMS_MINF_LEN);
 	else
-		ret = gbms_storage_read(GBMS_TAG_SNUM, buff, sizeof(chip->serial_number));
+		ret = gbms_storage_read(GBMS_TAG_SNUM, buff, GBMS_MINF_LEN);
 
 	if (ret >= 0)
-		strncpy(chip->serial_number, buff, ret);
+		strscpy(chip->serial_number, buff);
 	else
 		chip->serial_number[0] = '\0';
 }

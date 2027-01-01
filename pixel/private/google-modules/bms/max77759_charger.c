@@ -3464,7 +3464,7 @@ static int max77759_charger_probe(struct i2c_client *client)
 	dp = of_find_node_by_name(dev->of_node, data->gpio.label);
 	if (!dp)
 		dev_warn(dev, "Failed to find %s DT node\n", data->gpio.label);
-	data->gpio.fwnode = of_node_to_fwnode(dp);
+	data->gpio.fwnode = of_fwnode_handle(dp);
 	ret = devm_gpiochip_add_data(dev, &data->gpio, data);
 	dev_dbg(dev, "%d GPIOs registered ret: %d\n", data->gpio.ngpio, ret);
 #endif

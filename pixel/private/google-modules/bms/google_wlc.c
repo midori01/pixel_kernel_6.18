@@ -10137,7 +10137,7 @@ static int google_wlc_probe(struct i2c_client *client)
 		dev_err(&client->dev, "Failed to find %s DT node\n",
 			charger->gpio.label);
 
-	charger->gpio.fwnode = of_node_to_fwnode(dn);
+	charger->gpio.fwnode = of_fwnode_handle(dn);
 
 	ret = devm_gpiochip_add_data(&client->dev, &charger->gpio, charger);
 	dev_info(&client->dev, "%d GPIOs registered ret:%d\n",

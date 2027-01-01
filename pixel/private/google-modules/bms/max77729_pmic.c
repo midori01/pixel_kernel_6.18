@@ -1343,7 +1343,7 @@ static int max77729_pmic_probe(struct i2c_client *client)
 		dp = of_find_node_by_name(dev->of_node, data->gpio.label);
 		if (!dp)
 			dev_err(dev, "Failed to find %s DT node\n", data->gpio.label);
-		data->gpio.fwnode = of_node_to_fwnode(dp);
+		data->gpio.fwnode = of_fwnode_handle(dp);
 
 		/* check regmap-irq */
 		girq->chip = &max77729_gpio_irq_chip;

@@ -979,7 +979,7 @@ static int feature_set_dc_icl(struct p9221_charger_data *charger, u32 ilim_ua)
 	dev_info(&charger->client->dev, "ICL ramp set alarm %dms, %dua, ramp=%d\n",
 		 delay, charger->icl_ramp_alt_ua, charger->icl_ramp);
 
-	alarm_start_relative(&charger->icl_ramp_alarm, ms_to_ktime(delay));
+	gbms_alarm_start_relative(&charger->icl_ramp_alarm, ms_to_ktime(delay));
 	return 0;
 }
 
@@ -3879,7 +3879,7 @@ static void p9221_icl_ramp_start(struct p9221_charger_data *charger)
 		 charger->pdata->icl_ramp_delay_ms, charger->icl_ramp_ua,
 		 charger->icl_ramp);
 
-	alarm_start_relative(&charger->icl_ramp_alarm,
+	gbms_alarm_start_relative(&charger->icl_ramp_alarm,
 			     ms_to_ktime(charger->pdata->icl_ramp_delay_ms));
 }
 
@@ -6283,7 +6283,7 @@ static ssize_t authstart_store(struct device *dev,
 	if (ret == 0) {
 		charger->set_auth_icl = true;
 		pm_stay_awake(charger->dev);
-		alarm_start_relative(&charger->auth_dc_icl_alarm, timeout);
+		gbms_alarm_start_relative(&charger->auth_dc_icl_alarm, timeout);
 		schedule_delayed_work(&charger->auth_dc_icl_work,
 				      msecs_to_jiffies(WLCDC_AUTH_CHECK_INIT_DELAY_MS));
 	} else if (ret < 0) {
@@ -8972,7 +8972,7 @@ static int p9221_charger_probe(struct i2c_client *client)
 		if(!dn)
 			dev_err(&client->dev, "Failed to find %s DT node\n",
 				charger->gpio.label);
-		charger->gpio.fwnode = of_node_to_fwnode(dn);
+		charger->gpio.fwnode = of_fwnode_handle(dn);
 
 		ret = devm_gpiochip_add_data(&client->dev, &charger->gpio, charger);
 		dev_info(&client->dev, "%d GPIOs registered ret:%d\n",

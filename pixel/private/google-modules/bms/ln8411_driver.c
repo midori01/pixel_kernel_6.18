@@ -6262,7 +6262,7 @@ static int ln8411_probe(struct i2c_client *client)
 	dp = of_find_node_by_name(client->dev.of_node, ln8411_charger->gpio.label);
 	if (!dp)
 		dev_err(&client->dev, "Failed to find %s DT node\n", ln8411_charger->gpio.label);
-	ln8411_charger->gpio.fwnode = of_node_to_fwnode(dp);
+	ln8411_charger->gpio.fwnode = of_fwnode_handle(dp);
 	ret = devm_gpiochip_add_data(&client->dev, &ln8411_charger->gpio, ln8411_charger);
 	dev_info(&client->dev, "%d GPIOs registered ret: %d\n", ln8411_charger->gpio.ngpio, ret);
 #endif
