@@ -17,6 +17,7 @@
 #include <linux/swap.h>
 #include <linux/prefetch.h>
 #include <linux/uio.h>
+#include <linux/cleancache.h>
 #include <linux/sched/signal.h>
 #include <linux/fiemap.h>
 #include <linux/iomap.h>
@@ -2506,6 +2507,16 @@ static int f2fs_read_single_page(struct inode *inode, struct fsverity_info *vi,
 got_it:
 	if ((map->m_flags & F2FS_MAP_MAPPED)) {
 		block_nr = map->m_pblk + block_in_file - map->m_lblk;
+
+		if (!folio_test_uptodate(folio) && !folio_test_swapcache(folio) &&
+		    !cleancache_get_page(&folio->page)) {
+			if (bio) {
+				f2fs_submit_read_bio(F2FS_I_SB(inode), bio, DATA);
+				bio = NULL;
+			}
+			folio_end_read(folio, true);
+			goto out;
+		}
 
 		if (!f2fs_is_valid_blkaddr(F2FS_I_SB(inode), block_nr,
 						DATA_GENERIC_ENHANCE_READ)) {

@@ -14,6 +14,7 @@
 #include <linux/writeback.h>
 #include <linux/folio_batch.h>
 #include <linux/prefetch.h>
+#include <linux/cleancache.h>
 #include <linux/fsverity.h>
 #include <linux/lockdep.h>
 #include "extent_io.h"
@@ -1085,6 +1086,11 @@ static int btrfs_do_readpage(struct folio *folio, struct extent_map **em_cached,
 	}
 	bio_ctrl->end_io_func = end_bbio_data_read;
 	begin_folio_read(fs_info, folio);
+	if (blocksize == folio_size(folio) && !folio_test_uptodate(folio) &&
+	    !cleancache_get_page(&folio->page)) {
+		end_folio_read(vi, folio, true, start, blocksize);
+		return 0;
+	}
 	for (u64 cur = start; cur <= end; cur += blocksize) {
 		enum btrfs_compression_type compress_type = BTRFS_COMPRESS_NONE;
 		unsigned long pg_offset = offset_in_folio(folio, cur);

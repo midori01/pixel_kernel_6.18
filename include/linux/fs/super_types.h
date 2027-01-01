@@ -237,6 +237,7 @@ struct super_block {
 
 	const struct dentry_operations		*__s_d_op; /* default d_op for dentries */
 
+	int					cleancache_poolid;
 	struct shrinker				*s_shrink;	/* per-sb shrinker handle */
 
 	/* Number of inodes with nlink == 0 but still referenced */
