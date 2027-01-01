@@ -248,6 +248,8 @@ enum pkvm_smc_handler_ret {
  *				base address of the MMIO as defined in the device tree.
  * @iommu_register_pviommu_drv:	Register an IOMMU driver to handle guest VMs pvIOMMU
  * @host_stage2_set_owned:	Set the host page ownership state for a range of pages.
+ * @list_add_valid_or_report:	Check a list insertion and report corruption.
+ * @list_del_entry_valid_or_report: Check a list deletion and report corruption.
  */
 struct pkvm_module_ops {
 	int (*create_private_mapping)(phys_addr_t phys, size_t size,
@@ -324,8 +326,15 @@ struct pkvm_module_ops {
 	int (*register_guest_accept_module_owned_handler)(int (*cb)(u64 phys, u64 ipa, u64 size,
 								   pkvm_handle_t handle));
 	int (*host_stage2_set_owned)(u64 pfn, u64 nr_pages, bool owned);
+#ifdef CONFIG_LIST_HARDENED
+	ANDROID_KABI_USE(1,
+			 typeof(__list_add_valid_or_report) *list_add_valid_or_report);
+	ANDROID_KABI_USE(2,
+			 typeof(__list_del_entry_valid_or_report) *list_del_entry_valid_or_report);
+#else
 	ANDROID_KABI_RESERVE(1);
 	ANDROID_KABI_RESERVE(2);
+#endif
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
 	ANDROID_KABI_RESERVE(5);

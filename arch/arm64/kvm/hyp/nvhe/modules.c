@@ -346,6 +346,10 @@ const struct pkvm_module_ops module_ops = {
 	.guest_accept_module_prot_page = __pkvm_accept_module_prot_page,
 	.register_guest_accept_module_owned_handler = __register_guest_accept_module_owned_handler,
 	.host_stage2_set_owned = module_set_host_page_owned,
+#ifdef CONFIG_LIST_HARDENED
+	.list_add_valid_or_report = __list_add_valid_or_report,
+	.list_del_entry_valid_or_report = __list_del_entry_valid_or_report,
+#endif
 };
 
 static void *pkvm_module_hyp_va(struct pkvm_el2_module *mod, void *kern_va)
