@@ -374,7 +374,7 @@ device_build(
         # keep sorted
         gki_module("mm/zsmalloc.ko"),
         intree_module("drivers/gpu/drm/display/drm_display_helper.ko"),
-        intree_module("drivers/misc/eeprom/at24.ko"),
+        intree_module("drivers/nvmem/at24.ko"),
         intree_module("drivers/nvmem/nvmem-rmem.ko"),
         intree_module("drivers/perf/arm-cmn.ko"),
         intree_module("drivers/perf/arm_dsu_pmu.ko"),
