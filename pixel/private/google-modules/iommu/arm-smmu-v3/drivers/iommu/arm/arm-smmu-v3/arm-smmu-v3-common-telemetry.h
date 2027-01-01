@@ -18,7 +18,6 @@ enum smmu_domain_type {
 	DOMAIN_TYPE_UNATTACHED,
 	DOMAIN_TYPE_S1,
 	DOMAIN_TYPE_S2,
-	DOMAIN_TYPE_NESTED,
 };
 
 enum evtq_fault_type {
@@ -178,7 +177,7 @@ void arm_smmu_dom_tlm_rec_iova_pa_alignment(struct arm_smmu_domain_telemetry_com
 					    unsigned long iova, phys_addr_t paddr, size_t size);
 
 void arm_smmu_dom_tlm_rec_domain_id(struct arm_smmu_domain_telemetry_common *asdtc,
-				    pkvm_handle_t domain_id, bool nested);
+				    int domain_id);
 void arm_smmu_dev_tlm_rec_dev_id(struct arm_smmu_device_telemetry_common *asdevtc,
 				 pkvm_handle_t device_id);
 void arm_smmu_dev_tlm_rec_evtq_fault(struct arm_smmu_device_telemetry_common *asdevtc, u8 evt_id);

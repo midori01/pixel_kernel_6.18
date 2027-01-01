@@ -22,7 +22,7 @@
 #include "arm-smmu-v3-common-telemetry.h"
 #include "pkvm/arm_smmu_v3.h"
 
-extern struct kvm_iommu_ops kvm_nvhe_sym(smmu_ops);
+extern struct pkvm_iommu_ops kvm_nvhe_sym(smmu_ops);
 
 
 #ifdef MODULE
@@ -81,7 +81,6 @@ kvm_arm_smmu_get_by_fwnode(struct fwnode_handle *fwnode)
 }
 
 static struct iommu_ops kvm_arm_smmu_ops;
-static const struct iommu_domain_ops kvm_arm_smmu_nested_domain_ops;
 
 static int kvm_arm_smmu_streams_cmp_key(const void *lhs, const struct rb_node *rhs)
 {
@@ -260,8 +259,6 @@ static struct iommu_device *kvm_arm_smmu_probe_device(struct device *dev)
 	master->idmapped = device_property_read_bool(of_dev, "iommu-idmapped");
 	master->force_cacheable = device_property_read_bool(of_dev, "iommu-force-cacheable");
 	master->single_page_size = device_property_read_bool(of_dev, "iommu-single-page-size");
-	master->nested_translations = device_property_read_bool(of_dev,
-								"iommu-nested-translations");
 	master->non_coherent_ttw = device_property_read_bool(of_dev, "iommu-non-coherent-ttw");
 
 	ret = kvm_arm_smmu_parse_tcu_prefetch_forward(of_dev, master);
@@ -314,71 +311,10 @@ static struct kvm_arm_smmu_domain *__kvm_arm_smmu_domain_alloc(void)
 	 * Initialize domain_id of just allocated domains to -1. This will be updated later
 	 * during domain attach time.
 	 */
-	arm_smmu_dom_tlm_rec_domain_id(kvm_smmu_domain->telemetry, UNFINALIZED_DOMAIN, false);
+	arm_smmu_dom_tlm_rec_domain_id(kvm_smmu_domain->telemetry, UNFINALIZED_DOMAIN);
 
 	return kvm_smmu_domain;
 }
-
-static bool kvm_arm_smmu_is_domain_nested(struct kvm_arm_smmu_domain *kvm_smmu_domain)
-{
-	return kvm_smmu_domain->domain.ops == &kvm_arm_smmu_nested_domain_ops;
-}
-
-/*
- * These TLB maintenance functions are only called for nested domains as defined in the function
- * above either by the IOMMU core or the io-pgtable layer in the kernel, which is also only
- * used for nested domains.
- */
-static void kvm_arm_smmu_iotlb_sync(struct iommu_domain *domain, struct iommu_iotlb_gather *gather)
-{
-	struct kvm_arm_smmu_domain *kvm_smmu_domain = to_kvm_smmu_domain(domain);
-
-	if (!gather->pgsize)
-		return;
-
-	kvm_iommu_iotlb_inv_nested_domain(kvm_smmu_domain->id, gather->start,
-					  gather->end - gather->start + 1, gather->pgsize, true);
-}
-
-static void kvm_arm_smmu_tlb_inv_context(void *cookie)
-{
-	struct kvm_arm_smmu_domain *kvm_smmu_domain = cookie;
-
-	/*
-	 * The io-pgtable core also calls this before domain finalization completes
-	 * and after the EL2 domain has been freed. In both cases, smmu is NULL.
-	 *
-	 * iova 0 and size ULONG_MAX translates to a TLB flush for this domain, so none of the
-	 * subsequent parameters are relevant.
-	 */
-	if (kvm_smmu_domain->smmu)
-		kvm_iommu_iotlb_inv_nested_domain(kvm_smmu_domain->id, 0, ULONG_MAX, 0, false);
-}
-
-static void kvm_arm_smmu_tlb_inv_walk(unsigned long iova, size_t size,
-				      size_t granule, void *cookie)
-{
-	struct kvm_arm_smmu_domain *kvm_smmu_domain = cookie;
-
-	kvm_iommu_iotlb_inv_nested_domain(kvm_smmu_domain->id, iova, size, granule, false);
-}
-
-static void kvm_arm_smmu_tlb_inv_page_nosync(struct iommu_iotlb_gather *gather,
-					     unsigned long iova, size_t granule,
-					     void *cookie)
-{
-	struct kvm_arm_smmu_domain *kvm_smmu_domain = cookie;
-	struct iommu_domain *domain = &kvm_smmu_domain->domain;
-
-	if (gather)
-		iommu_iotlb_gather_add_page(domain, gather, iova, granule);
-}
-
-static const struct iommu_flush_ops kvm_arm_smmu_flush_ops = {
-	.tlb_flush_all	= kvm_arm_smmu_tlb_inv_context,
-	.tlb_flush_walk	= kvm_arm_smmu_tlb_inv_walk,
-	.tlb_add_page	= kvm_arm_smmu_tlb_inv_page_nosync,
-};
 
 static int kvm_arm_smmu_domain_finalize(struct kvm_arm_smmu_domain *kvm_smmu_domain,
 					struct kvm_arm_smmu_master *master)
@@ -388,9 +324,7 @@ static int kvm_arm_smmu_domain_finalize(struct kvm_arm_smmu_domain *kvm_smmu_dom
 	unsigned int max_domains;
 	enum kvm_arm_smmu_domain_type type;
 	struct io_pgtable_cfg cfg;
-	struct io_pgtable_ops *pgtbl_ops = NULL;
 	unsigned long ias;
-	bool nested = kvm_arm_smmu_is_domain_nested(kvm_smmu_domain);
 
 	if (kvm_smmu_domain->smmu && (kvm_smmu_domain->smmu != smmu))
 		return -EINVAL;
@@ -407,13 +341,6 @@ static int kvm_arm_smmu_domain_finalize(struct kvm_arm_smmu_domain *kvm_smmu_dom
 		goto out;
 	}
 
-	if (nested && !(smmu->features & ARM_SMMU_FEAT_NESTING))
-		return -EINVAL;
-
-	/*
-	 * Default to stage-1 and use it for nested domains as well, since the kernel's IOMMU API
-	 * can only control the stage-1 mappings.
-	 */
 	if (smmu->features & ARM_SMMU_FEAT_TRANS_S1) {
 		unsigned long quirks = 0;
 		bool coherent_walk;
@@ -438,23 +365,14 @@ static int kvm_arm_smmu_domain_finalize(struct kvm_arm_smmu_domain *kvm_smmu_dom
 			.ias = min_t(unsigned long, ias, VA_BITS),
 			.oas = smmu->ias,
 			.coherent_walk = coherent_walk,
-			.tlb = &kvm_arm_smmu_flush_ops,
 			.iommu_dev = iommu_dev,
 		};
 
-		if (nested) {
-			pgtbl_ops = alloc_io_pgtable_ops_pixel(cfg.fmt, &cfg, kvm_smmu_domain);
-			if (!pgtbl_ops)
-				return -ENOMEM;
+		ret = io_pgtable_configure_pixel(&cfg);
+		if (ret)
+			return ret;
 
-			type = KVM_ARM_SMMU_DOMAIN_NESTED;
-		} else {
-			ret = io_pgtable_configure_pixel(&cfg);
-			if (ret)
-				return ret;
-
-			type = KVM_ARM_SMMU_DOMAIN_S1;
-		}
+		type = KVM_ARM_SMMU_DOMAIN_S1;
 		kvm_smmu_domain->domain.pgsize_bitmap = cfg.pgsize_bitmap;
 		kvm_smmu_domain->domain.geometry.aperture_end = (1UL << cfg.ias) - 1;
 		max_domains = 1 << smmu->asid_bits;
@@ -487,25 +405,21 @@ static int kvm_arm_smmu_domain_finalize(struct kvm_arm_smmu_domain *kvm_smmu_dom
 	 */
 	ret = ida_alloc_range(&kvm_arm_smmu_domain_ida, KVM_SMMU_DOMAIN_NR_START,
 			      min(KVM_IOMMU_MAX_HOST_DOMAINS, max_domains) - 1, GFP_KERNEL);
-	if (ret < 0) {
-		free_io_pgtable_ops_pixel(pgtbl_ops);
+	if (ret < 0)
 		return ret;
-	}
 
 	kvm_smmu_domain->id = ret;
 
-	ret = kvm_iommu_alloc_domain(hyp_drv_id, smmu_to_host(smmu)->id,
-				     kvm_smmu_domain->id, type | (master->single_page_size ?
-				     PIXEL_SMMU_DOMAIN_DISABLE_CONTPTE : 0));
+	ret = pkvm_iommu_alloc_domain(hyp_drv_id, smmu_to_host(smmu)->id,
+				      kvm_smmu_domain->id, type | (master->single_page_size ?
+				      PIXEL_SMMU_DOMAIN_DISABLE_CONTPTE : 0));
 	if (ret) {
 		ida_free(&kvm_arm_smmu_domain_ida, kvm_smmu_domain->id);
-		free_io_pgtable_ops_pixel(pgtbl_ops);
 		return ret;
 	}
 
 out:
-	arm_smmu_dom_tlm_rec_domain_id(kvm_smmu_domain->telemetry, kvm_smmu_domain->id, nested);
-	kvm_smmu_domain->pgtbl_ops = pgtbl_ops;
+	arm_smmu_dom_tlm_rec_domain_id(kvm_smmu_domain->telemetry, kvm_smmu_domain->id);
 	kvm_smmu_domain->smmu = smmu;
 	return ret;
 }
@@ -517,24 +431,16 @@ static void kvm_arm_smmu_domain_free(struct iommu_domain *domain)
 	struct arm_smmu_device *smmu = kvm_smmu_domain->smmu;
 
 	if (smmu && kvm_smmu_domain->domain.type != IOMMU_DOMAIN_IDENTITY) {
-		/* Flush while the EL2 domain exists, but keep its page tables on failure. */
-		if (kvm_smmu_domain->pgtbl_ops)
-			kvm_arm_smmu_tlb_inv_context(kvm_smmu_domain);
-
-		ret = kvm_iommu_free_domain(kvm_smmu_domain->id);
+		ret = pkvm_iommu_free_domain(kvm_smmu_domain->id);
 		if (WARN_ON(ret))
 			return;
 	}
 
-	/* Disconnect telemetry readers before clearing smmu and freeing host state. */
+	/* Disconnect telemetry readers before freeing host state. */
 	arm_smmu_domain_telemetry_free(kvm_smmu_domain, PKVM_MODE_DRIVER);
 
-	if (smmu && kvm_smmu_domain->domain.type != IOMMU_DOMAIN_IDENTITY) {
-		/* Prevent the io-pgtable free callback from accessing the freed EL2 domain. */
-		kvm_smmu_domain->smmu = NULL;
-		free_io_pgtable_ops_pixel(kvm_smmu_domain->pgtbl_ops);
+	if (smmu && kvm_smmu_domain->domain.type != IOMMU_DOMAIN_IDENTITY)
 		ida_free(&kvm_arm_smmu_domain_ida, kvm_smmu_domain->id);
-	}
 
 	kfree(kvm_smmu_domain);
 }
@@ -548,8 +454,6 @@ static struct iommu_domain *kvm_arm_smmu_alloc_for_dev(struct device *dev, unsig
 	if (IS_ERR(domain))
 		return ERR_CAST(domain);
 	domain->domain.type = type;
-	if (type != IOMMU_DOMAIN_IDENTITY && master->nested_translations)
-		domain->domain.ops = &kvm_arm_smmu_nested_domain_ops;
 	ret = kvm_arm_smmu_domain_finalize(domain, master);
 	if (ret) {
 		kvm_arm_smmu_domain_free(&domain->domain);
@@ -568,161 +472,9 @@ static struct iommu_domain *kvm_arm_smmu_domain_alloc_identity(struct device *de
 	return kvm_arm_smmu_alloc_for_dev(dev, IOMMU_DOMAIN_IDENTITY);
 }
 
-
-static void *kvm_arm_smmu_alloc_hyp_shared_page(void)
-{
-	void *addr;
-	int ret;
-
-	addr = (void *)__get_free_page(GFP_KERNEL);
-	if (!addr)
-		return ERR_PTR(-ENOMEM);
-
-	ret = kvm_call_hyp_nvhe(__pkvm_host_share_hyp, virt_to_pfn(addr), 1);
-	if (ret) {
-		free_page((unsigned long)addr);
-		return ERR_PTR(ret);
-	}
-
-	return addr;
-}
-
-static void kvm_arm_smmu_free_hyp_shared_page(void *buf)
-{
-	if (!buf)
-		return;
-
-	WARN_ON(kvm_call_hyp_nvhe(__pkvm_host_unshare_hyp, virt_to_pfn((void *)buf), 1));
-	free_page((unsigned long)buf);
-}
-
-static int kvm_arm_smmu_sync_cd_entry(struct kvm_arm_smmu_master *master,
-				      struct hyp_arm_smmu_v3_cmd *cmd, u32 ssid)
-{
-	struct host_arm_smmu_device *host_smmu = smmu_to_host(master->smmu);
-	int i, ret = 0;
-
-	cmd->data[0] = cpu_to_le64(FIELD_PREP(CMDQ_0_OP, CMDQ_OP_CFGI_CD) |
-				   FIELD_PREP(CMDQ_CFGI_0_SSID, ssid));
-
-	cmd->data[1] = cpu_to_le64(FIELD_PREP(CMDQ_CFGI_1_LEAF, true));
-
-	for (i = 0; i < master->num_streams; i++) {
-		int sid = master->streams[i].id;
-
-		cmd->data[0] &= cpu_to_le64(~CMDQ_CFGI_0_SID);
-		cmd->data[0] |= cpu_to_le64(FIELD_PREP(CMDQ_CFGI_0_SID, sid));
-		ret = kvm_iommu_nested_cfg_sync(hyp_drv_id, host_smmu->id, cmd, sizeof(*cmd));
-		if (ret)
-			return ret;
-	}
-
-	return ret;
-}
-
-static int kvm_arm_smmu_write_cd_entry(struct kvm_arm_smmu_master *master, u32 ssid,
-				       struct arm_smmu_cd *cdptr, const struct arm_smmu_cd *target)
-{
-	struct hyp_arm_smmu_v3_cmd *cmd = NULL;
-	int ret = 0;
-
-	if (ssid) {
-		cmd = kvm_arm_smmu_alloc_hyp_shared_page();
-		if (IS_ERR(cmd))
-			return PTR_ERR(cmd);
-
-		cdptr->data[3] = target->data[3];
-		cdptr->data[2] = target->data[2];
-		cdptr->data[1] = target->data[1];
-
-		/* STE is live. */
-		ret = kvm_arm_smmu_sync_cd_entry(master, cmd, ssid);
-		if (ret)
-			goto out;
-
-		WRITE_ONCE(cdptr->data[0], target->data[0]);
-
-		ret = kvm_arm_smmu_sync_cd_entry(master, cmd, ssid);
-		if (ret)
-			goto out;
-
-		master->cd_table.used_ssids++;
-	} else {
-		cdptr->data[3] = target->data[3];
-		cdptr->data[2] = target->data[2];
-		cdptr->data[1] = target->data[1];
-		WRITE_ONCE(cdptr->data[0], target->data[0]);
-	}
-
-out:
-	kvm_arm_smmu_free_hyp_shared_page(cmd);
-	return ret;
-}
-
-static int kvm_arm_smmu_alloc_cd_tables(struct kvm_arm_smmu_master *master)
-{
-	size_t l1size;
-	size_t max_contexts;
-	struct arm_smmu_device *smmu = master->smmu;
-	struct arm_smmu_ctx_desc_cfg *cd_table = &master->cd_table;
-
-	cd_table->s1cdmax = master->ssid_bits;
-	max_contexts = 1 << cd_table->s1cdmax;
-
-	cd_table->s1fmt = STRTAB_STE_0_S1FMT_LINEAR;
-	cd_table->linear.num_ents = max_contexts;
-
-	l1size = max_contexts * sizeof(struct arm_smmu_cd);
-	cd_table->linear.table = dma_alloc_coherent(smmu->dev, l1size,
-						    &cd_table->cdtab_dma,
-						    GFP_KERNEL);
-	if (!cd_table->linear.table)
-		return -ENOMEM;
-
-	return 0;
-}
-
-struct arm_smmu_cd *kvm_arm_smmu_get_cd_ptr(struct kvm_arm_smmu_master *master, u32 ssid)
-{
-	struct arm_smmu_ctx_desc_cfg *cd_table = &master->cd_table;
-
-	if (!arm_smmu_cdtab_allocated(cd_table))
-		return NULL;
-
-	return &cd_table->linear.table[ssid];
-}
-
-static struct arm_smmu_cd *kvm_arm_smmu_alloc_cd_ptr(struct kvm_arm_smmu_master *master, u32 ssid)
-{
-	struct arm_smmu_ctx_desc_cfg *cd_table = &master->cd_table;
-
-	might_sleep();
-	iommu_group_mutex_assert(master->dev);
-
-	if (!arm_smmu_cdtab_allocated(cd_table)) {
-		if (kvm_arm_smmu_alloc_cd_tables(master))
-			return NULL;
-	}
-
-	/* Only support linear CD tables for now. */
-	return kvm_arm_smmu_get_cd_ptr(master, ssid);
-}
-
-static void kvm_arm_smmu_free_cd_tables(struct kvm_arm_smmu_master *master)
-{
-	struct arm_smmu_device *smmu = master->smmu;
-	struct arm_smmu_ctx_desc_cfg *cd_table = &master->cd_table;
-
-	dma_free_coherent(smmu->dev, cd_table->linear.num_ents * sizeof(struct arm_smmu_cd),
-			  cd_table->linear.table, cd_table->cdtab_dma);
-}
-
-static struct hyp_arm_smmu_v3_s1_ctx *kvm_arm_smmu_prepare_ste(
-	struct kvm_arm_smmu_master *master, struct kvm_arm_smmu_domain *domain, ioasid_t pasid);
-
 static int kvm_arm_smmu_attach_stream(struct host_arm_smmu_device *host_smmu,
 	struct kvm_arm_smmu_domain *domain, struct kvm_arm_smmu_master *master,
-	int index, u32 pasid, struct hyp_arm_smmu_v3_s1_ctx *s1_ctx)
+	int index, u32 pasid)
 {
 	struct kvm_arm_smmu_stream *stream = &master->streams[index];
 	unsigned long flags = 0;
@@ -738,22 +490,19 @@ static int kvm_arm_smmu_attach_stream(struct host_arm_smmu_device *host_smmu,
 	if (index == master->num_streams - 1)
 		flags |= ARM_SMMU_ATTACH_DEV_LAST_SID;
 
-	if (s1_ctx)
-		return kvm_iommu_attach_dev_nested(host_smmu->id, domain->id, stream->id,
-						  pasid, flags, s1_ctx, sizeof(*s1_ctx));
 	if (domain->domain.type == IOMMU_DOMAIN_IDENTITY)
-		return kvm_iommu_set_identity(hyp_drv_id, host_smmu->id, stream->id,
-					     true, flags);
-	return kvm_iommu_attach_dev(host_smmu->id, domain->id, stream->id, pasid,
-				   master->ssid_bits, flags);
+		return pkvm_iommu_set_identity(hyp_drv_id, host_smmu->id, stream->id,
+					       true, flags);
+	return pkvm_iommu_attach_dev(host_smmu->id, domain->id, stream->id, pasid,
+				     master->ssid_bits, flags);
 }
 
 static int kvm_arm_smmu_detach_stream(struct host_arm_smmu_device *host_smmu,
 	struct kvm_arm_smmu_domain *domain, u32 sid, u32 pasid)
 {
 	if (domain->domain.type == IOMMU_DOMAIN_IDENTITY)
-		return kvm_iommu_set_identity(hyp_drv_id, host_smmu->id, sid, false, 0);
-	return kvm_iommu_detach_dev(host_smmu->id, domain->id, sid, pasid);
+		return pkvm_iommu_set_identity(hyp_drv_id, host_smmu->id, sid, false, 0);
+	return pkvm_iommu_detach_dev(host_smmu->id, domain->id, sid, pasid);
 }
 
 static void kvm_arm_smmu_forget_dev_pasid(struct kvm_arm_smmu_master *master,
@@ -796,7 +545,6 @@ static int kvm_arm_smmu_detach_dev_pasid(struct host_arm_smmu_device *host_smmu,
 	int i, ret;
 	struct arm_smmu_device *smmu = &host_smmu->smmu;
 	struct kvm_arm_smmu_domain *domain = xa_load(&master->domains, pasid);
-	struct hyp_arm_smmu_v3_s1_ctx *s1_ctx = NULL;
 
 	if (!domain)
 		return 0;
@@ -806,16 +554,6 @@ static int kvm_arm_smmu_detach_dev_pasid(struct host_arm_smmu_device *host_smmu,
 
 		if (xa_find_after(&master->domains, &other, ULONG_MAX, XA_PRESENT))
 			return -EBUSY;
-	}
-	if (kvm_arm_smmu_is_domain_nested(domain)) {
-		/* EL2 only supports nested attachments at PASID 0. */
-		if (pasid || master->cd_table.used_ssids)
-			return -EINVAL;
-
-		/* Allocate rollback state before changing any live stream. */
-		s1_ctx = kvm_arm_smmu_prepare_ste(master, domain, pasid);
-		if (IS_ERR(s1_ctx))
-			return PTR_ERR(s1_ctx);
 	}
 
 	for (i = 0; i < master->num_streams; i++) {
@@ -827,16 +565,9 @@ static int kvm_arm_smmu_detach_dev_pasid(struct host_arm_smmu_device *host_smmu,
 				dev_name(master->dev), sid, ret);
 			while (i--)
 				WARN_ON(kvm_arm_smmu_attach_stream(host_smmu, domain, master,
-								  i, pasid, s1_ctx));
-			kvm_arm_smmu_free_hyp_shared_page(s1_ctx);
+								  i, pasid));
 			return ret;
 		}
-	}
-
-	if (s1_ctx) {
-		/* Every STE is now detached; no hardware can read this CD. */
-		memset(kvm_arm_smmu_get_cd_ptr(master, 0), 0, sizeof(struct arm_smmu_cd));
-		kvm_arm_smmu_free_hyp_shared_page(s1_ctx);
 	}
 
 	kvm_arm_smmu_forget_dev_pasid(master, pasid);
@@ -853,9 +584,10 @@ static int kvm_arm_smmu_blocking_set_dev_pasid(struct iommu_domain *domain,
 	return kvm_arm_smmu_detach_dev_pasid(smmu_to_host(master->smmu), master, pasid);
 }
 
-static int kvm_arm_smmu_attach_blocked(struct iommu_domain *domain, struct device *dev)
+static int kvm_arm_smmu_attach_blocked(struct iommu_domain *domain, struct device *dev,
+				       struct iommu_domain *old)
 {
-	return kvm_arm_smmu_blocking_set_dev_pasid(domain, dev, 0, NULL);
+	return kvm_arm_smmu_blocking_set_dev_pasid(domain, dev, 0, old);
 }
 
 static struct iommu_domain kvm_arm_smmu_blocked_domain = {
@@ -889,54 +621,7 @@ static void kvm_arm_smmu_release_device(struct device *dev)
 		kvm_arm_smmu_forget_dev_pasid(master, 0);
 	xa_destroy(&master->domains);
 	kvm_arm_smmu_remove_master(master);
-	/* Retain context tables if EL2 could still be walking them. */
-	if (detached && arm_smmu_cdtab_allocated(&master->cd_table))
-		kvm_arm_smmu_free_cd_tables(master);
 	kfree(master);
-}
-
-static struct hyp_arm_smmu_v3_s1_ctx *kvm_arm_smmu_prepare_ste(struct kvm_arm_smmu_master *master,
-							       struct kvm_arm_smmu_domain *domain,
-							       ioasid_t pasid)
-{
-	struct arm_smmu_cd cd_target;
-	struct arm_smmu_ste ste_target;
-	const struct io_pgtable_cfg *pgtbl_cfg =
-		&io_pgtable_ops_to_pgtable(domain->pgtbl_ops)->cfg;
-	struct arm_smmu_cd *cdptr;
-	struct hyp_arm_smmu_v3_s1_ctx *s1_ctx;
-	int ret;
-
-	/* PASID 0 is the first to initialize the CD table. */
-	if (pasid == 0) {
-		cdptr = kvm_arm_smmu_alloc_cd_ptr(master, pasid);
-		if (!cdptr)
-			return ERR_PTR(-ENOMEM);
-	} else {
-		cdptr = kvm_arm_smmu_get_cd_ptr(master, pasid);
-		if (!cdptr)
-			return ERR_PTR(-EINVAL);
-	}
-
-	s1_ctx = kvm_arm_smmu_alloc_hyp_shared_page();
-	if (IS_ERR(s1_ctx))
-		return s1_ctx;
-
-	/* Stall is not supported at the moment. */
-	arm_smmu_make_s1_cd_common(&cd_target, pgtbl_cfg, false, domain->id);
-
-	ret = kvm_arm_smmu_write_cd_entry(master, pasid, cdptr, &cd_target);
-	if (ret) {
-		kvm_arm_smmu_free_hyp_shared_page(s1_ctx);
-		return ERR_PTR(ret);
-	}
-
-	arm_smmu_make_cdtable_ste_common(&ste_target, master->smmu, &master->cd_table, false, false,
-					 STRTAB_STE_1_S1DSS_SSID0);
-
-	s1_ctx->ste[0] = ste_target.data[0];
-	s1_ctx->ste[1] = ste_target.data[1];
-	return s1_ctx;
 }
 
 static int __kvm_arm_smmu_set_dev_pasid(struct iommu_domain *domain,
@@ -947,7 +632,6 @@ static int __kvm_arm_smmu_set_dev_pasid(struct iommu_domain *domain,
 	struct host_arm_smmu_device *host_smmu;
 	struct kvm_arm_smmu_master *master = dev_iommu_priv_get(dev);
 	struct kvm_arm_smmu_domain *kvm_smmu_domain = to_kvm_smmu_domain(domain);
-	struct hyp_arm_smmu_v3_s1_ctx *s1_ctx = NULL;
 
 	if (!master)
 		return -ENODEV;
@@ -961,23 +645,9 @@ static int __kvm_arm_smmu_set_dev_pasid(struct iommu_domain *domain,
 	if (ret)
 		return ret;
 
-	if (kvm_arm_smmu_is_domain_nested(kvm_smmu_domain)) {
-		if (pasid)
-			return -EINVAL;
-		s1_ctx = kvm_arm_smmu_prepare_ste(master, kvm_smmu_domain, pasid);
-		if (IS_ERR(s1_ctx))
-			return PTR_ERR(s1_ctx);
-
-		dev_info(smmu->dev, "Attaching nested domain to iommu client: %s\n",
-			 dev_name(master->dev));
-	}
-
-	if (!s1_ctx && master->nested_translations && domain->type != IOMMU_DOMAIN_IDENTITY)
-		return -EINVAL;
-
 	for (i = 0; i < master->num_streams; i++) {
 		ret = kvm_arm_smmu_attach_stream(host_smmu, kvm_smmu_domain, master,
-						 i, pasid, s1_ctx);
+						 i, pasid);
 		if (ret) {
 			dev_err(smmu->dev, "cannot attach device %s (0x%x): %d\n",
 				dev_name(dev), master->streams[i].id, ret);
@@ -1010,7 +680,6 @@ out_ret:
 			WARN_ON(kvm_arm_smmu_detach_stream(host_smmu, kvm_smmu_domain,
 							  master->streams[i].id, pasid));
 	}
-	kvm_arm_smmu_free_hyp_shared_page(s1_ctx);
 	return ret;
 }
 
@@ -1037,7 +706,7 @@ static int kvm_arm_smmu_set_dev_pasid(struct iommu_domain *domain,
 }
 
 static int kvm_arm_smmu_attach_dev(struct iommu_domain *domain,
-				   struct device *dev)
+				   struct device *dev, struct iommu_domain *old)
 {
 	struct kvm_arm_smmu_master *master = dev_iommu_priv_get(dev);
 	unsigned long pasid = 0;
@@ -1046,7 +715,7 @@ static int kvm_arm_smmu_attach_dev(struct iommu_domain *domain,
 	if (xa_find_after(&master->domains, &pasid, ULONG_MAX, XA_PRESENT))
 		return -EBUSY;
 
-	return kvm_arm_smmu_set_dev_pasid(domain, dev, 0, iommu_get_domain_for_dev(dev));
+	return kvm_arm_smmu_set_dev_pasid(domain, dev, 0, old);
 }
 
 static int kvm_arm_smmu_def_domain_type(struct device *dev)
@@ -1089,34 +758,8 @@ static int kvm_arm_smmu_map_pages(struct iommu_domain *domain,
 	}
 
 	arm_smmu_dom_tlm_rec_iova_pa_alignment(kvm_smmu_domain->telemetry, iova, paddr, size);
-	ret = kvm_iommu_map_pages(kvm_smmu_domain->id, iova, paddr, pgsize,
-				  pgcount, prot, gfp, total_mapped);
-	if (!ret) {
-		arm_smmu_dom_tlm_map_end(kvm_smmu_domain->telemetry);
-		arm_smmu_dom_tlm_rec_iova_range(kvm_smmu_domain->telemetry, iova, *total_mapped);
-	}
-	return ret;
-}
-
-static int kvm_arm_smmu_map_pages_nested(struct iommu_domain *domain, unsigned long iova,
-					 phys_addr_t paddr, size_t pgsize, size_t pgcount, int prot,
-					 gfp_t gfp, size_t *total_mapped)
-{
-	struct kvm_arm_smmu_domain *kvm_smmu_domain = to_kvm_smmu_domain(domain);
-	struct io_pgtable_ops *ops = kvm_smmu_domain->pgtbl_ops;
-	size_t size = pgsize * pgcount;
-	int ret;
-
-	if (!ops)
-		return -ENODEV;
-
-	if (prot & IOMMU_GFP_KERNEL) {
-		gfp = GFP_KERNEL;
-		prot &= ~IOMMU_GFP_KERNEL;
-	}
-
-	arm_smmu_dom_tlm_rec_iova_pa_alignment(kvm_smmu_domain->telemetry, iova, paddr, size);
-	ret = ops->map_pages(ops, iova, paddr, pgsize, pgcount, prot, gfp, total_mapped);
+	ret = pkvm_iommu_map_pages(kvm_smmu_domain->id, iova, paddr, pgsize,
+				   pgcount, prot, gfp, total_mapped);
 	if (!ret) {
 		arm_smmu_dom_tlm_map_end(kvm_smmu_domain->telemetry);
 		arm_smmu_dom_tlm_rec_iova_range(kvm_smmu_domain->telemetry, iova, *total_mapped);
@@ -1150,29 +793,7 @@ static size_t kvm_arm_smmu_unmap_pages(struct iommu_domain *domain,
 	if (!kvm_smmu_domain->smmu)
 		return 0;
 
-	unmapped = kvm_iommu_unmap_pages(kvm_smmu_domain->id, iova, pgsize, pgcount);
-	local_lock_irqsave(&err_lock, flags);
-	kvm_arm_smmu_consume_err(kvm_smmu_domain->smmu);
-	local_unlock_irqrestore(&err_lock, flags);
-	if (unmapped)
-		arm_smmu_dom_tlm_unmap_end(kvm_smmu_domain->telemetry);
-
-	return unmapped;
-}
-
-static size_t kvm_arm_smmu_unmap_pages_nested(struct iommu_domain *domain, unsigned long iova,
-					      size_t pgsize, size_t pgcount,
-					      struct iommu_iotlb_gather *iotlb_gather)
-{
-	struct kvm_arm_smmu_domain *kvm_smmu_domain = to_kvm_smmu_domain(domain);
-	struct io_pgtable_ops *ops = kvm_smmu_domain->pgtbl_ops;
-	size_t unmapped;
-	unsigned long flags;
-
-	if (!ops)
-		return 0;
-
-	unmapped = ops->unmap_pages(ops, iova, pgsize, pgcount, iotlb_gather);
+	unmapped = pkvm_iommu_unmap_pages(kvm_smmu_domain->id, iova, pgsize, pgcount);
 	local_lock_irqsave(&err_lock, flags);
 	kvm_arm_smmu_consume_err(kvm_smmu_domain->smmu);
 	local_unlock_irqrestore(&err_lock, flags);
@@ -1202,31 +823,12 @@ static phys_addr_t kvm_arm_smmu_iova_to_phys(struct iommu_domain *domain,
 	if (!kvm_smmu_domain->smmu)
 		return 0;
 
-	return kvm_iommu_iova_to_phys(kvm_smmu_domain->id, iova);
-}
-
-static phys_addr_t kvm_arm_smmu_iova_to_phys_nested(struct iommu_domain *domain, dma_addr_t iova)
-{
-	struct kvm_arm_smmu_domain *kvm_smmu_domain = to_kvm_smmu_domain(domain);
-	struct io_pgtable_ops *ops = kvm_smmu_domain->pgtbl_ops;
-
-	if (!ops)
-		return 0;
-
-	return ops->iova_to_phys(ops, iova);
-}
-
-static void kvm_arm_smmu_flush_iotlb_all(struct iommu_domain *domain)
-{
-	struct kvm_arm_smmu_domain *kvm_smmu_domain = to_kvm_smmu_domain(domain);
-
-	if (kvm_smmu_domain->smmu)
-		kvm_arm_smmu_tlb_inv_context(kvm_smmu_domain);
+	return pkvm_iommu_iova_to_phys(kvm_smmu_domain->id, iova);
 }
 
 struct kvm_arm_smmu_map_sg {
 	struct iommu_map_cookie_sg cookie;
-	struct kvm_iommu_sg *sg;
+	struct pkvm_iommu_sg *sg;
 	unsigned int ptr;
 	unsigned long iova;
 	unsigned long iova_moving;
@@ -1267,8 +869,8 @@ static struct iommu_map_cookie_sg *kvm_arm_smmu_alloc_cookie_sg(unsigned long io
 		return NULL;
 	}
 	/* Limit list size to a single page. */
-	map_sg->nents = kvm_iommu_sg_nents_round(1);
-	map_sg->sg = kvm_iommu_sg_alloc(map_sg->nents, gfp);
+	map_sg->nents = pkvm_iommu_sg_nents_round(1);
+	map_sg->sg = pkvm_iommu_sg_alloc(map_sg->nents, gfp);
 	if (!map_sg->sg) {
 		kfree(map_sg);
 		arm_smmu_tlm_rec_failed_cookie_alloc();
@@ -1278,9 +880,9 @@ static struct iommu_map_cookie_sg *kvm_arm_smmu_alloc_cookie_sg(unsigned long io
 	map_sg->iova_moving = iova;
 	map_sg->prot = prot;
 	map_sg->gfp = gfp;
-	ret = kvm_iommu_share_hyp_sg(map_sg->sg, map_sg->nents);
+	ret = pkvm_iommu_share_hyp_sg(map_sg->sg, map_sg->nents);
 	if (ret) {
-		kvm_iommu_sg_free(map_sg->sg, map_sg->nents);
+		pkvm_iommu_sg_free(map_sg->sg, map_sg->nents);
 		kfree(map_sg);
 		arm_smmu_tlm_rec_failed_cookie_alloc();
 		return NULL;
@@ -1294,7 +896,7 @@ static int kvm_arm_smmu_add_deferred_map_sg(struct iommu_map_cookie_sg *cookie,
 {
 	struct kvm_arm_smmu_map_sg *map_sg = container_of(cookie, struct kvm_arm_smmu_map_sg,
 							  cookie);
-	struct kvm_iommu_sg *sg = map_sg->sg;
+	struct pkvm_iommu_sg *sg = map_sg->sg;
 	struct kvm_arm_smmu_domain *kvm_smmu_domain = to_kvm_smmu_domain(map_sg->cookie.domain);
 	size_t mapped;
 	size_t size = pgsize * pgcount;
@@ -1302,8 +904,8 @@ static int kvm_arm_smmu_add_deferred_map_sg(struct iommu_map_cookie_sg *cookie,
 	/* Out of space, flush the list. */
 	if (map_sg->nents == map_sg->ptr) {
 		arm_smmu_dom_tlm_rec_sg_len(kvm_smmu_domain->telemetry, map_sg->nents);
-		mapped = kvm_iommu_map_sg(kvm_smmu_domain->id, sg, map_sg->iova, map_sg->ptr,
-					  map_sg->prot, map_sg->gfp);
+		mapped = pkvm_iommu_map_sg(kvm_smmu_domain->id, sg, map_sg->iova, map_sg->ptr,
+					   map_sg->prot, map_sg->gfp);
 		/*
 		 * Something went wrong, undo the mappings from the current sg list,
 		 * leaving total mapped as it would be unmapped from core code as
@@ -1346,14 +948,14 @@ static size_t kvm_arm_smmu_consume_deferred_map_sg(struct iommu_map_cookie_sg *c
 							  cookie);
 	size_t mapped;
 
-	struct kvm_iommu_sg *sg = map_sg->sg;
+	struct pkvm_iommu_sg *sg = map_sg->sg;
 	struct kvm_arm_smmu_domain *kvm_smmu_domain = to_kvm_smmu_domain(map_sg->cookie.domain);
 	size_t total_mapped = map_sg->total_mapped;
 
 	/* Might be cleared from error path. */
 	if (map_sg->ptr)
-		total_mapped += kvm_iommu_map_sg(kvm_smmu_domain->id, sg, map_sg->iova, map_sg->ptr,
-						 map_sg->prot, map_sg->gfp);
+		total_mapped += pkvm_iommu_map_sg(kvm_smmu_domain->id, sg, map_sg->iova,
+						  map_sg->ptr, map_sg->prot, map_sg->gfp);
 
 	/* Telemetry quirks */
 	mapped = total_mapped - map_sg->total_mapped;
@@ -1362,8 +964,8 @@ static size_t kvm_arm_smmu_consume_deferred_map_sg(struct iommu_map_cookie_sg *c
 		arm_smmu_dom_tlm_rec_sg_len(kvm_smmu_domain->telemetry, map_sg->ptr);
 		arm_smmu_dom_tlm_rec_iova_range(kvm_smmu_domain->telemetry, map_sg->iova, mapped);
 	}
-	kvm_iommu_unshare_hyp_sg(sg, map_sg->nents);
-	kvm_iommu_sg_free(sg, map_sg->nents);
+	pkvm_iommu_unshare_hyp_sg(sg, map_sg->nents);
+	pkvm_iommu_sg_free(sg, map_sg->nents);
 	kfree(map_sg);
 	return total_mapped;
 }
@@ -1394,17 +996,6 @@ static struct iommu_ops kvm_arm_smmu_ops = {
 	}
 };
 
-static const struct iommu_domain_ops kvm_arm_smmu_nested_domain_ops = {
-	.attach_dev		= kvm_arm_smmu_attach_dev,
-	.free			= kvm_arm_smmu_domain_free,
-	.map_pages		= kvm_arm_smmu_map_pages_nested,
-	.unmap_pages		= kvm_arm_smmu_unmap_pages_nested,
-	.iotlb_sync		= kvm_arm_smmu_iotlb_sync,
-	.iova_to_phys		= kvm_arm_smmu_iova_to_phys_nested,
-	.set_dev_pasid		= kvm_arm_smmu_set_dev_pasid,
-	.flush_iotlb_all	= kvm_arm_smmu_flush_iotlb_all,
-};
-
 static bool kvm_arm_smmu_validate_features(struct arm_smmu_device *smmu)
 {
 	unsigned int required_features =
@@ -1422,8 +1013,7 @@ static bool kvm_arm_smmu_validate_features(struct arm_smmu_device *smmu)
 		ARM_SMMU_FEAT_TRANS_S2		|
 		ARM_SMMU_FEAT_VAX		|
 		ARM_SMMU_FEAT_RANGE_INV		|
-		ARM_SMMU_FEAT_PMCG_PAGE0_2000	|
-		ARM_SMMU_FEAT_NESTING;
+		ARM_SMMU_FEAT_PMCG_PAGE0_2000;
 	unsigned int known_options =
 		ARM_SMMU_OPT_SKIP_PREFETCH	|
 		ARM_SMMU_OPT_PAGE0_REGS_ONLY	|
@@ -1547,52 +1137,6 @@ out_unlock:
 	return ret;
 }
 
-static void kvm_arm_smmu_dump_ptes(struct arm_smmu_device *smmu,
-				   struct arm_smmu_event *event,
-				   struct ratelimit_state *rs)
-{
-	struct kvm_arm_smmu_master *master;
-	struct kvm_arm_smmu_domain *smmu_domain;
-	struct io_pgtable_ops *ops;
-	struct arm_lpae_io_pgtable_walk_data wd = { 0 };
-	struct io_pgtable_walk_common walk_data = {
-		.data = &wd,
-	};
-
-	switch (event->id) {
-	case EVT_ID_TRANSLATION_FAULT:
-	case EVT_ID_ADDR_SIZE_FAULT:
-	case EVT_ID_ACCESS_FAULT:
-	case EVT_ID_PERMISSION_FAULT:
-		break;
-	default:
-		return;
-	}
-
-	if (!__ratelimit(rs))
-		return;
-
-	mutex_lock(&smmu->streams_mutex);
-	master = kvm_arm_smmu_find_master(smmu, event->sid);
-	if (!master)
-		goto out_unlock;
-
-	smmu_domain = xa_load(&master->domains, event->ssid);
-	if (!smmu_domain)
-		goto out_unlock;
-	if (!kvm_arm_smmu_is_domain_nested(smmu_domain))
-		goto out_unlock;
-	ops = smmu_domain->pgtbl_ops;
-	if (!ops || !ops->pgtable_walk)
-		goto out_unlock;
-
-	ops->pgtable_walk(ops, event->iova, 1, &walk_data);
-	dev_err(smmu->dev, "ptes: [0]: %#016llx [1]: %#016llx [2]: %#016llx [3]: %#016llx last level: %d\n",
-		wd.ptes[0], wd.ptes[1], wd.ptes[2], wd.ptes[3], wd.level - 1);
-
-out_unlock:
-	mutex_unlock(&smmu->streams_mutex);
-}
 static irqreturn_t kvm_arm_smmu_evt_handler(int irq, void *dev)
 {
 	int ret;
@@ -1618,7 +1162,6 @@ static irqreturn_t kvm_arm_smmu_evt_handler(int irq, void *dev)
 			if (kvm_arm_smmu_handle_event(smmu, evt, &event)) {
 				arm_smmu_dev_tlm_rec_evtq_fault(asdevtc, event.id);
 				arm_smmu_dump_event(smmu, evt, &event, &rs);
-				kvm_arm_smmu_dump_ptes(smmu, &event, &rs);
 			}
 			put_device(event.dev);
 			cond_resched();
@@ -1813,7 +1356,7 @@ static int kvm_arm_smmu_probe(struct platform_device *pdev)
 	smmu->dev = dev;
 
 	device_initialize(&smmu->non_coherent_dev);
-	smmu->non_coherent_dev.dma_coherent = false;
+	dev_assign_dma_coherent(&smmu->non_coherent_dev, false);
 	dma_coerce_mask_and_coherent(&smmu->non_coherent_dev, DMA_BIT_MASK(64));
 
 	ret = arm_smmu_fw_probe(pdev, smmu);
@@ -1966,7 +1509,7 @@ static struct platform_driver kvm_arm_smmu_driver = {
 	.remove = kvm_arm_smmu_remove,
 };
 
-/* Only safe before kvm_iommu_register_hyp_ops() can donate/share pages. */
+/* Only safe before pkvm_iommu_register_hyp_ops() can donate/share pages. */
 static void kvm_arm_smmu_array_free(void)
 {
 	if (kvm_arm_smmu_v3_err) {
@@ -2114,7 +1657,8 @@ static int smmu_alloc_atomic_mc(struct kvm_hyp_memcache *atomic_mc)
 	ret = topup_hyp_memcache(atomic_mc, 1, 3);
 	if (ret)
 		return ret;
-	ret = topup_hyp_memcache(atomic_mc, atomic_pages, 0);
+	/* Reserve one more page for the identity map's io-pgtable data. */
+	ret = topup_hyp_memcache(atomic_mc, atomic_pages + 1, 0);
 	if (ret)
 		return ret;
 	pr_info("smmuv3: Allocated %d MiB for atomic usage\n",
@@ -2283,23 +1827,19 @@ static int kvm_arm_smmu_v3_init_drv(void)
 	if (ret)
 		goto unregister_driver;
 
-	ret = __pkvm_topup_hyp_alloc(1);
-	if (ret)
-		goto unregister_driver;
-
 	ret = kvm_arm_smmu_v3_init_global_config();
 	if (ret)
 		goto unregister_driver;
 
 	if (atomic_pages) {
-		ret = kvm_iommu_init_atomic_pool(&atomic_mc);
+		ret = pkvm_iommu_init_atomic_pool(&atomic_mc);
 		if (ret) {
 			pr_err("pKVM SMMUv3 atomic pool initialization failed: %d\n", ret);
 			goto unregister_driver;
 		}
 	}
 
-	ret = kvm_iommu_register_hyp_ops(ksym_ref_addr_nvhe(smmu_ops), &hyp_drv_id);
+	ret = pkvm_iommu_register_hyp_ops(ksym_ref_addr_nvhe(smmu_ops), &hyp_drv_id);
 	if (ret) {
 		pr_err("pKVM SMMUv3 initialization failed after donating resources: %d\n", ret);
 		return ret;
@@ -2373,7 +1913,7 @@ static int kvm_arm_smmu_v3_device_id(struct device *dev, u32 idx,
 	return 0;
 }
 
-static struct kvm_iommu_driver kvm_smmu_v3_ops = {
+static struct pkvm_iommu_driver kvm_smmu_v3_ops = {
 	.init_driver = kvm_arm_smmu_v3_init_drv,
 	.get_iommu_id_by_of = kvm_arm_v3_id_by_of,
 	.get_device_iommu_num_ids = kvm_arm_smmu_v3_num_ids,
@@ -2385,11 +1925,11 @@ static int kvm_arm_smmu_v3_register(void)
 	if (!is_protected_kvm_enabled())
 		return 0;
 
-	return kvm_iommu_register_driver(&kvm_smmu_v3_ops, 0);
+	return pkvm_iommu_register_driver(&kvm_smmu_v3_ops, 0);
 };
 
 /*
- * Register must be run before de-privliage before kvm_iommu_init_driver
+ * Register must be run before de-privliage before pkvm_iommu_init_driver
  * for module case, it should be loaded using pKVM early loading which
  * loads it before this point.
  * For builtin drivers we use core_initcall

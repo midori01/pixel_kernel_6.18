@@ -39,11 +39,11 @@ void *__arm_lpae_alloc_pages(size_t size, gfp_t gfp,
 		return NULL;
 
 	if (data->idmapped) {
-		addr = kvm_iommu_donate_pages_atomic(get_order(size));
+		addr = pkvm_iommu_alloc_pages_atomic(get_order(size));
 		WARN_ON(!addr);
 		cfg->telemetry_cb->atomic_pages_tel(size >> PAGE_SHIFT);
 	} else {
-		addr = kvm_iommu_donate_pages(get_order(size), 0);
+		addr = pkvm_iommu_alloc_pages(get_order(size));
 		if (addr)
 			cfg->telemetry_cb->s1_pages_tel(size >> PAGE_SHIFT);
 	}
@@ -57,23 +57,16 @@ void *__arm_lpae_alloc_pages(size_t size, gfp_t gfp,
 void __arm_lpae_free_pages(void *addr, size_t size, struct io_pgtable_cfg *cfg,
 			   void *cookie)
 {
-	u8 order;
 	struct arm_lpae_io_pgtable *data = io_pgtable_cfg_to_data(cfg);
-
-	/*
-	 * It's guaranteed all allocations are aligned, but core code
-	 * might free PGD with it's actual size.
-	 */
-	order = get_order(PAGE_ALIGN(size));
 
 	if (!cfg->coherent_walk)
 		kvm_flush_dcache_to_poc(addr, size);
 
 	if (data->idmapped) {
-		kvm_iommu_reclaim_pages_atomic(addr);
+		pkvm_iommu_free_pages_atomic(addr);
 		cfg->telemetry_cb->atomic_pages_tel(-(size >> PAGE_SHIFT));
 	} else {
-		kvm_iommu_reclaim_pages(addr, order);
+		pkvm_iommu_free_pages(addr);
 		cfg->telemetry_cb->s1_pages_tel(-(size >> PAGE_SHIFT));
 	}
 }
@@ -104,6 +97,14 @@ static int kvm_arm_io_pgtable_init(struct io_pgtable_cfg *cfg,
 	return 0;
 }
 
+static void arm_lpae_free_data(struct arm_lpae_io_pgtable *data)
+{
+	if (data->idmapped)
+		pkvm_iommu_free_pages_atomic(data);
+	else
+		hyp_free(data);
+}
+
 struct io_pgtable *kvm_arm_io_pgtable_alloc_pixel(struct io_pgtable_cfg *cfg,
 						  void *cookie, bool idmapped,
 						  int *out_ret)
@@ -112,9 +113,13 @@ struct io_pgtable *kvm_arm_io_pgtable_alloc_pixel(struct io_pgtable_cfg *cfg,
 	struct arm_lpae_io_pgtable *data;
 	int ret;
 
-	data = hyp_alloc(sizeof(*data));
+	if (idmapped)
+		data = pkvm_iommu_alloc_pages_atomic(get_order(sizeof(*data)));
+	else
+		data = hyp_alloc(sizeof(*data));
 	if (!data) {
-		kvm_iommu_request_hyp_alloc();
+		if (!idmapped)
+			pkvm_iommu_request_hyp_alloc();
 		*out_ret = -ENOMEM;
 		return NULL;
 	}
@@ -157,7 +162,7 @@ struct io_pgtable *kvm_arm_io_pgtable_alloc_pixel(struct io_pgtable_cfg *cfg,
 	*out_ret = 0;
 	return &data->iop;
 out_free:
-	hyp_free(data);
+	arm_lpae_free_data(data);
 	*out_ret = ret;
 	return NULL;
 }
@@ -175,7 +180,7 @@ int kvm_arm_io_pgtable_free_pixel(struct io_pgtable *iopt)
 
 	io_pgtable_tlb_flush_all(iopt);
 	__arm_lpae_free_pgtable(data, data->start_level, data->pgd);
-	hyp_free(data);
+	arm_lpae_free_data(data);
 	return 0;
 }
 

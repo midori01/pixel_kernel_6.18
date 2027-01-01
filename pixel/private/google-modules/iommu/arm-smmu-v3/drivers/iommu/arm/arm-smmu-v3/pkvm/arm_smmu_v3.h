@@ -37,15 +37,6 @@ struct hyp_arm_smmu_v3_device {
 	u32			options;
 };
 
-/* Only the first 16 bytes or 2 double words are relevant for stage-1 configuration. */
-struct hyp_arm_smmu_v3_s1_ctx {
-	__le64 ste[2];
-};
-
-struct hyp_arm_smmu_v3_cmd {
-	__le64 data[CMDQ_ENT_DWORDS];
-};
-
 extern size_t kvm_nvhe_sym(kvm_hyp_arm_smmu_v3_count);
 #define kvm_hyp_arm_smmu_v3_count kvm_nvhe_sym(kvm_hyp_arm_smmu_v3_count)
 
@@ -66,11 +57,10 @@ enum kvm_arm_smmu_domain_type {
 	KVM_ARM_SMMU_DOMAIN_ANY = KVM_IOMMU_DOMAIN_ANY_TYPE,
 	KVM_ARM_SMMU_DOMAIN_S1,
 	KVM_ARM_SMMU_DOMAIN_S2,
-	KVM_ARM_SMMU_DOMAIN_NESTED,
 	KVM_ARM_SMMU_DOMAIN_MAX,
 };
 
-extern struct kvm_iommu_ops smmu_ops;
+extern struct pkvm_iommu_ops smmu_ops;
 
 enum hyp_arm_smmu_v3_err_type {
 	HYP_ARM_SMMU_V3_ERR_NONE,
@@ -108,16 +98,6 @@ extern struct hyp_arm_smmu_v3_global_config kvm_nvhe_sym(kvm_hyp_smmu_global_con
 #define ARM_SMMU_ATTACH_DEV_LAST_SID	BIT(3)
 #define ARM_SMMU_DISABLE_CONTPTE	BIT(4)
 
-/*
- * Nested domains must invalidate all stage-1 TLB entries when stage-2 mappings
- * change. If stage-1 only domains use the same VMID as nested domains, then
- * those TLB entries will also be invalidated when nested domains require
- * invalidation, which can negatively impact performance.
- *
- * Reserve VMID 1 so that nested domains don't share the same VMID as stage-1
- * only domains. This ensures that invalidations for stage-2 mappings only
- * affect stage-1 TLB entries associated with nested domains.
- */
 #define KVM_SMMU_S1_DOMAIN_VMID		1
 #define KVM_SMMU_DOMAIN_NR_START	(KVM_SMMU_S1_DOMAIN_VMID + 1)
 

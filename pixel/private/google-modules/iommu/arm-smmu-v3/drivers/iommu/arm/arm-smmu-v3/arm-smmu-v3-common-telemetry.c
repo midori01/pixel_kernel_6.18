@@ -324,9 +324,6 @@ static ssize_t pgtables_used_show(struct kobject *kobj, struct kobj_attribute *a
 	case NON_PKVM_MODE_DRIVER:
 		return -EOPNOTSUPP;
 	case PKVM_MODE_DRIVER:
-		if (asdtc->type == DOMAIN_TYPE_NESTED)
-			return -EOPNOTSUPP;
-
 		domain_id = asdtc->data.kasdt.domain_id;
 		if (!shared_telemetry)
 			return -ENODEV;
@@ -364,9 +361,6 @@ static ssize_t empty_pgtables_show(struct kobject *kobj, struct kobj_attribute *
 	case NON_PKVM_MODE_DRIVER:
 		return -EOPNOTSUPP;
 	case PKVM_MODE_DRIVER:
-		if (asdtc->type == DOMAIN_TYPE_NESTED)
-			return -EOPNOTSUPP;
-
 		domain_id = asdtc->data.kasdt.domain_id;
 		if (!shared_telemetry)
 			return -ENODEV;
@@ -521,8 +515,6 @@ static ssize_t type_show(struct kobject *kobj, struct kobj_attribute *attr, char
 		return sysfs_emit(buf, "S1\n");
 	case DOMAIN_TYPE_S2:
 		return sysfs_emit(buf, "S2\n");
-	case DOMAIN_TYPE_NESTED:
-		return sysfs_emit(buf, "Nested\n");
 	default:
 		return -EINVAL;
 	}
@@ -651,9 +643,6 @@ static ssize_t arm_smmu_domain_show_map_counter(struct kobject *kobj, char *buf,
 	case NON_PKVM_MODE_DRIVER:
 		return -EOPNOTSUPP;
 	case PKVM_MODE_DRIVER:
-		if (asdtc->type == DOMAIN_TYPE_NESTED)
-			return -EOPNOTSUPP;
-
 		domain_id = asdtc->data.kasdt.domain_id;
 		if (!shared_telemetry)
 			return -ENODEV;
@@ -1057,7 +1046,7 @@ void arm_smmu_dom_tlm_unmap_end(struct arm_smmu_domain_telemetry_common *asdtc)
 }
 
 void arm_smmu_dom_tlm_rec_domain_id(struct arm_smmu_domain_telemetry_common *asdtc,
-				    pkvm_handle_t domain_id, bool nested)
+				    int domain_id)
 {
 	switch (asdtc->mode) {
 	case NON_PKVM_MODE_DRIVER:
@@ -1068,7 +1057,7 @@ void arm_smmu_dom_tlm_rec_domain_id(struct arm_smmu_domain_telemetry_common *asd
 		if (domain_id == PIXEL_SMMU_IDMAP_ID)
 			asdtc->type = DOMAIN_TYPE_S2;
 		else if (domain_id > PIXEL_SMMU_IDMAP_ID && domain_id < MAX_SMMU_DOMAIN)
-			asdtc->type = nested ? DOMAIN_TYPE_NESTED : DOMAIN_TYPE_S1;
+			asdtc->type = DOMAIN_TYPE_S1;
 		else
 			asdtc->type = DOMAIN_TYPE_UNATTACHED;
 		break;

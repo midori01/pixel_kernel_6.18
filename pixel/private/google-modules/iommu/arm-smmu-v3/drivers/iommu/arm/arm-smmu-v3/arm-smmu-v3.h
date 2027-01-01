@@ -292,9 +292,7 @@ struct kvm_arm_smmu_master {
 	bool				idmapped; /* Stage-2 is transparently identity mapped*/
 	bool				force_cacheable;
 	bool				single_page_size;
-	bool				nested_translations;
 	bool				non_coherent_ttw;
-	struct arm_smmu_ctx_desc_cfg	cd_table;
 };
 
 struct kvm_arm_smmu_stream {
@@ -314,7 +312,6 @@ struct kvm_arm_smmu_domain {
 	struct kvm_arm_smmu_master		*masters[MAX_MASTER_DEVICES_PER_DOMAIN];
 	ioasid_t				pasid[MAX_MASTER_DEVICES_PER_DOMAIN];
 	spinlock_t				masters_lock; /* To sync. access to masters array */
-	struct io_pgtable_ops			*pgtbl_ops;
 };
 
 #define to_kvm_smmu_domain(_domain) \

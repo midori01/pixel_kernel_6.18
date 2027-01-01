@@ -39,7 +39,7 @@ What:		/sys/kernel/iommu/domains/<domain_id>/type
 Contact:	Wonbin Jin <wbjin@google.com>
 Description:
 		Shows the translation type of the IOMMU domain.
-		The value can be "S1", "S2", or "Nested".
+		The value can be "S1" or "S2".
 
 What:		/sys/kernel/iommu/domains/<domain_id>/map_sg_count
 Contact:	Chintan Pandya <chintanpandya@google.com>

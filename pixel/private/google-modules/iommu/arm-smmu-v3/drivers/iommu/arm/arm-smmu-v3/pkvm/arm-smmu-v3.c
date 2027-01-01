@@ -33,6 +33,13 @@ void *memcpy(void *dst, const void *src, size_t count)
 	return CALL_FROM_OPS(memcpy, dst, src, count);
 }
 
+#ifdef CONFIG_NVHE_EL2_TRACING
+void trace___hyp_printk(u16 fmt_id, int nr_args, u64 *args)
+{
+	mod_ops->tracing_mod_hyp_printk(fmt_id, nr_args, args);
+}
+#endif
+
 #ifdef CONFIG_LIST_HARDENED
 bool __list_add_valid_or_report(struct list_head *new,
 				struct list_head *prev,
@@ -165,14 +172,13 @@ struct domain_iommu_node {
  * SMMUv3 domain:
  * @domain: Pointer to the IOMMU domain.
  * @iommu_list: List of SMMU instances for this domain
- * @list_lock: Protects iommu_list and the entry member for nested domains.
+ * @list_lock: Protects iommu_list.
  * @type: Type of domain (S1, S2)
  * @pgt_lock: Lock for page table
  * @pgtable: io_pgtable instance for this domain
  * @cdptr: shared cdtable for this domain
  * @pgsize_bitmap: The supported page-size bitmap for this domain
  * @vmid: the VMID associated with this domain
- * @num_nested_s1: number of streams using this S2 table with an S1 table
  */
 struct hyp_arm_smmu_v3_domain {
 	struct kvm_hyp_iommu_domain     *domain;
@@ -184,17 +190,8 @@ struct hyp_arm_smmu_v3_domain {
 	phys_addr_t			cdptr;
 	unsigned long			pgsize_bitmap;
 	u16				vmid;
-	unsigned long			num_nested_s1;
 	u64				pgt_version;
 	bool				snapshot_done;
-};
-
-/*
- * SMMUv3 nested domain:
- * @smmu_domain: The base information shared across all SMMUv3 types of domains.
- */
-struct hyp_arm_smmu_v3_nested_domain {
-	struct hyp_arm_smmu_v3_domain	smmu_domain;
 };
 
 /* IOMMU telemetry APIs */
@@ -398,11 +395,6 @@ static struct hyp_arm_smmu_v3_device *to_smmu(struct hyp_arm_smmu_v3_device *iom
 	return iommu;
 }
 
-static struct hyp_arm_smmu_v3_nested_domain *to_nested_domain(struct hyp_arm_smmu_v3_domain *dom)
-{
-	return container_of(dom, struct hyp_arm_smmu_v3_nested_domain, smmu_domain);
-}
-
 static int smmu_write_cr0(struct hyp_arm_smmu_v3_device *smmu, u32 val)
 {
 	writel_relaxed(val, smmu->base + ARM_SMMU_CR0);
@@ -476,7 +468,6 @@ static int smmu_build_cmd(u64 *cmd, struct arm_smmu_cmdq_ent *ent)
 	case CMDQ_OP_TLBI_NH_ASID:
 		cmd[0] |= FIELD_PREP(CMDQ_TLBI_0_ASID, ent->tlbi.asid);
 		fallthrough;
-	case CMDQ_OP_TLBI_NH_ALL:
 	case CMDQ_OP_TLBI_S12_VMALL:
 		cmd[0] |= FIELD_PREP(CMDQ_TLBI_0_VMID, ent->tlbi.vmid);
 		break;
@@ -631,7 +622,7 @@ static int smmu_alloc_l2_strtab(struct hyp_arm_smmu_v3_device *smmu, u32 sid)
 	if (l1_desc->l2ptr)
 		return 0;
 
-	l2table = kvm_iommu_donate_pages(l2_order, 0);
+	l2table = pkvm_iommu_alloc_pages(l2_order);
 	if (!l2table)
 		return -ENOMEM;
 
@@ -674,38 +665,6 @@ smmu_get_ste_ptr(struct hyp_arm_smmu_v3_device *smmu, u32 sid)
 	return &cfg->linear.table[sid];
 }
 
-static int __smmu_nested_cfg_sync(struct hyp_arm_smmu_v3_device *iommu, void *cmd_desc, size_t cmd_desc_size)
-{
-	struct hyp_arm_smmu_v3_cmd *cmd = cmd_desc;
-	struct hyp_arm_smmu_v3_device *smmu = to_smmu(iommu);
-	struct arm_smmu_ste *ste;
-	u32 sid, ssid;
-	int ret;
-
-	if (cmd_desc_size != sizeof(*cmd))
-		return -EINVAL;
-	else if (FIELD_GET(CMDQ_0_OP, le64_to_cpu(cmd->data[0])) != CMDQ_OP_CFGI_CD)
-		return -EINVAL;
-
-	/* Take the lock to avoid the STE from going away. */
-	smmu_lock(iommu);
-	sid = FIELD_GET(CMDQ_CFGI_0_SID, le64_to_cpu(cmd->data[0]));
-	ste = smmu_get_ste_ptr(smmu, sid);
-	if (!ste || (FIELD_GET(STRTAB_STE_0_CFG, le64_to_cpu(ste->data[0])) !=
-				STRTAB_STE_0_CFG_NESTED)) {
-		ret = -EINVAL;
-		goto out;
-	}
-
-	ssid = FIELD_GET(CMDQ_CFGI_0_SSID, le64_to_cpu(cmd->data[0]));
-	ret = smmu_sync_cd(smmu, sid, ssid);
-	WARN_ON(ret);
-
-out:
-	smmu_unlock(iommu);
-	return ret;
-}
-
 static struct arm_smmu_ste *
 smmu_get_alloc_ste_ptr(struct hyp_arm_smmu_v3_device *smmu, u32 sid)
 {
@@ -739,18 +698,10 @@ static phys_addr_t smmu_alloc_cd(struct hyp_arm_smmu_v3_device *smmu, u32 pasid_
 	if (WARN_ON(requested_order > 4))
 		return 0;
 
-	cd_table = kvm_iommu_donate_pages(requested_order, 0);
+	cd_table = pkvm_iommu_alloc_pages(requested_order);
 	if (!cd_table)
 		return 0;
 	return hyp_virt_to_phys(cd_table);
-}
-
-static void smmu_free_cd(u64 *cd_table, u32 pasid_bits)
-{
-	u32 order = get_order((1 << pasid_bits) *
-			      (CTXDESC_CD_DWORDS << 3));
-
-	kvm_iommu_reclaim_pages(cd_table, order);
 }
 
 static int smmu_init_registers(struct hyp_arm_smmu_v3_device *smmu)
@@ -798,7 +749,7 @@ static int smmu_share_pages(u64 phys, size_t size)
 	pfn = phys >> PAGE_SHIFT;
 
 	while (nr_pages--) {
-		ret = __pkvm_host_share_hyp(pfn++);
+		ret = __pkvm_host_share_hyp(pfn++, 1);
 		if (ret)
 			return ret;
 	}
@@ -866,7 +817,7 @@ static int smmu_init_evtq(struct hyp_arm_smmu_v3_device *smmu)
 	evtq_pfn = PAGE_ALIGN(evtq_base & Q_BASE_ADDR_MASK) >> PAGE_SHIFT;
 
 	for (i = 0 ; i < evtq_nr_pages ; ++i) {
-		ret = __pkvm_host_share_hyp(evtq_pfn + i);
+		ret = __pkvm_host_share_hyp(evtq_pfn + i, 1);
 		if (ret)
 			return ret;
 	}
@@ -993,18 +944,18 @@ static int smmu_init_idmap(void);
 
 static int smmu_init_device(struct hyp_arm_smmu_v3_device *smmu)
 {
+	unsigned long haddr;
 	int ret;
 
 	if (!PAGE_ALIGNED(smmu->mmio_addr | smmu->mmio_size))
 		return -EINVAL;
 
-	ret = ___pkvm_host_donate_hyp(smmu->mmio_addr >> PAGE_SHIFT,
-				      smmu->mmio_size >> PAGE_SHIFT,
-				      /* accept_mmio */ true);
+	ret = __pkvm_host_donate_hyp_mmio(smmu->mmio_addr >> PAGE_SHIFT,
+					  smmu->mmio_size >> PAGE_SHIFT, &haddr);
 	if (ret)
 		return ret;
 
-	smmu->base = hyp_phys_to_virt(smmu->mmio_addr);
+	smmu->base = (void __iomem *)haddr;
 
 	/* Driver doesn't support non-coherent SMMUs. */
 	if (!(smmu->features & ARM_SMMU_FEAT_COHERENCY))
@@ -1097,22 +1048,13 @@ static struct hyp_arm_smmu_v3_device *smmu_id_to_device(pkvm_handle_t smmu_id)
 	return &kvm_hyp_arm_smmu_v3_smmus[smmu_id];
 }
 
-static struct hyp_arm_smmu_v3_domain *smmu_alloc_nested_domain(void)
-{
-	struct hyp_arm_smmu_v3_nested_domain *nested_domain = hyp_alloc(sizeof(*nested_domain));
-
-	if (!nested_domain)
-		return NULL;
-
-	return &nested_domain->smmu_domain;
-}
-
 static int smmu_domain_finalise(struct hyp_arm_smmu_v3_device *smmu,
 				struct kvm_hyp_iommu_domain *domain, unsigned long flags);
 
 static int smmu_alloc_domain(pkvm_handle_t iommu_id,
-			     struct kvm_hyp_iommu_domain *domain, int type)
+			     struct kvm_hyp_iommu_domain *domain, unsigned int type)
 {
+	static struct hyp_arm_smmu_v3_domain idmap;
 	struct hyp_arm_smmu_v3_domain *smmu_domain;
 	struct hyp_arm_smmu_v3_device *smmu = smmu_id_to_device(iommu_id);
 	unsigned long flags = 0;
@@ -1130,7 +1072,7 @@ static int smmu_alloc_domain(pkvm_handle_t iommu_id,
 	if (type == KVM_ARM_SMMU_DOMAIN_ANY)
 		type = smmu->features & ARM_SMMU_FEAT_TRANS_S1 ?
 			KVM_ARM_SMMU_DOMAIN_S1 : KVM_ARM_SMMU_DOMAIN_S2;
-	if (type == KVM_ARM_SMMU_DOMAIN_S1 || type == KVM_ARM_SMMU_DOMAIN_NESTED) {
+	if (type == KVM_ARM_SMMU_DOMAIN_S1) {
 		if (!(smmu->features & ARM_SMMU_FEAT_TRANS_S1) ||
 		    domain->domain_id >= BIT(smmu->asid_bits))
 			return -EINVAL;
@@ -1145,13 +1087,13 @@ static int smmu_alloc_domain(pkvm_handle_t iommu_id,
 	if (type >= KVM_ARM_SMMU_DOMAIN_MAX)
 		return -EINVAL;
 
-	if (type == KVM_ARM_SMMU_DOMAIN_NESTED)
-		smmu_domain = smmu_alloc_nested_domain();
+	if (domain == &smmu_idmap_domain)
+		smmu_domain = &idmap;
 	else
 		smmu_domain = hyp_alloc(sizeof(*smmu_domain));
 
 	if (!smmu_domain) {
-		kvm_iommu_request_hyp_alloc();
+		pkvm_iommu_request_hyp_alloc();
 		return -ENOMEM;
 	}
 
@@ -1162,13 +1104,12 @@ static int smmu_alloc_domain(pkvm_handle_t iommu_id,
 	smmu_domain->snapshot_done = false;
 	hyp_spin_lock_init(&smmu_domain->pgt_lock);
 	domain->priv = smmu_domain;
-	if (type != KVM_ARM_SMMU_DOMAIN_NESTED) {
-		ret = smmu_domain_finalise(smmu, domain, flags);
-		if (ret) {
-			domain->priv = NULL;
+	ret = smmu_domain_finalise(smmu, domain, flags);
+	if (ret) {
+		domain->priv = NULL;
+		if (smmu_domain != &idmap)
 			hyp_free(smmu_domain);
-			return ret;
-		}
+		return ret;
 	}
 	if (domain->domain_id < MAX_SMMU_DOMAIN) {
 		smmu_telemetry_init_domain_data(domain->domain_id);
@@ -1179,11 +1120,6 @@ static int smmu_alloc_domain(pkvm_handle_t iommu_id,
 	}
 
 	return 0;
-}
-
-static bool smmu_is_domain_nested(struct hyp_arm_smmu_v3_domain *smmu_domain)
-{
-	return smmu_domain->type == KVM_ARM_SMMU_DOMAIN_NESTED;
 }
 
 static void smmu_free_domain(struct kvm_hyp_iommu_domain *domain)
@@ -1204,14 +1140,8 @@ static void smmu_free_domain(struct kvm_hyp_iommu_domain *domain)
 		hyp_free(iommu_node);
 	}
 
-	if (smmu_domain->cdptr) {
-		/*
-		 * pasid_bits = 0 is the expected size parameter
-		 * for the shared CD table based on how smmu_alloc_cd
-		 * uses that argument in smmu_domain_config_s1.
-		 */
-		smmu_free_cd(hyp_phys_to_virt(smmu_domain->cdptr), 0);
-	}
+	if (smmu_domain->cdptr)
+		pkvm_iommu_free_pages(hyp_phys_to_virt(smmu_domain->cdptr));
 
 	if (domain->domain_id < MAX_SMMU_DOMAIN) {
 		hyp_spin_lock(&smmu_domains_lock);
@@ -1219,10 +1149,7 @@ static void smmu_free_domain(struct kvm_hyp_iommu_domain *domain)
 		hyp_spin_unlock(&smmu_domains_lock);
 	}
 
-	if (smmu_is_domain_nested(smmu_domain))
-		hyp_free(to_nested_domain(smmu_domain));
-	else
-		hyp_free(smmu_domain);
+	hyp_free(smmu_domain);
 }
 
 /* Must be protected by smmu.lock */
@@ -1247,9 +1174,6 @@ static void smmu_inv_domain(struct hyp_arm_smmu_v3_device *smmu,
 	cmd.tlbi.vmid = smmu_domain->vmid;
 	if (smmu_domain->type == KVM_ARM_SMMU_DOMAIN_S2) {
 		cmd.opcode = CMDQ_OP_TLBI_S12_VMALL;
-	} else if (smmu_is_domain_nested(smmu_domain)) {
-		/* Guest controls CD.ASID; hyp domain_id is unrelated. */
-		cmd.opcode = CMDQ_OP_TLBI_NH_ALL;
 	} else {
 		cmd.opcode = CMDQ_OP_TLBI_NH_ASID;
 		cmd.tlbi.asid = domain->domain_id;
@@ -1293,17 +1217,6 @@ static void smmu_cmdq_batch_add(struct hyp_arm_smmu_v3_device *smmu,
 	smmu_build_cmd(&cmds->cmds[index], cmd);
 
 	cmds->num++;
-}
-
-static void smmu_tlb_inv_vmalle1(struct hyp_arm_smmu_v3_device *smmu,
-				 struct arm_smmu_cmdq_batch *cmds, u16 vmid)
-{
-	struct arm_smmu_cmdq_ent cmd = {
-		.opcode = CMDQ_OP_TLBI_NH_ALL,
-		.tlbi.vmid = vmid,
-	};
-
-	smmu_cmdq_batch_add(smmu, cmds, &cmd);
 }
 
 static int smmu_tlb_inv_range_smmu(struct hyp_arm_smmu_v3_device *smmu,
@@ -1377,9 +1290,6 @@ static int smmu_tlb_inv_range_smmu(struct hyp_arm_smmu_v3_device *smmu,
 		BUG_ON(iova + inv_range < iova);
 		iova += inv_range;
 	}
-
-	if (smmu_domain->num_nested_s1)
-		smmu_tlb_inv_vmalle1(smmu, &cmds, cmd->tlbi.vmid);
 
 	WARN_ON(smmu_issue_cmds(smmu, cmds.cmds, cmds.num));
 	/* Only inserts the sync command, caller needs to wait for it to be consumed */
@@ -1489,22 +1399,8 @@ static void smmu_unmap_visit_leaf(phys_addr_t addr, size_t size,
 	if (pte & ARM_LPAE_PTE_VALID)
 		return;
 
-	WARN_ON(iommu_pkvm_unuse_dma(addr, size));
+	WARN_ON(pkvm_iommu_unuse_dma(addr, size));
 	*ptep = 0;
-}
-
-static void smmu_iotlb_inv_nested_domain(struct kvm_hyp_iommu_domain *domain, unsigned long iova,
-					 size_t size, size_t granule, bool leaf)
-{
-	struct hyp_arm_smmu_v3_domain *smmu_domain = domain->priv;
-
-	if (!smmu_is_domain_nested(smmu_domain))
-		return;
-
-	if (iova == 0 && size == ULONG_MAX)
-		smmu_tlb_flush_all(domain);
-	else
-		smmu_tlb_inv_range(domain, iova, size, granule, leaf);
 }
 
 static void smmu_tlb_flush_walk(unsigned long iova, size_t size,
@@ -1520,7 +1416,7 @@ static void smmu_tlb_add_page(struct iommu_iotlb_gather *gather,
 			      void *cookie)
 {
 	if (gather)
-		kvm_iommu_iotlb_gather_add_page(cookie, gather, iova, granule);
+		pkvm_iommu_iotlb_gather_add_page(cookie, gather, iova, granule);
 	else
 		smmu_tlb_inv_range(cookie, iova, granule, granule, true);
 }
@@ -1533,7 +1429,7 @@ static void smmu_free_leaf(unsigned long phys, size_t granule, void *cookie)
 	if (domain->domain_id == PIXEL_SMMU_IDMAP_ID)
 		return;
 
-	WARN_ON(iommu_pkvm_unuse_dma(phys, granule));
+	WARN_ON(pkvm_iommu_unuse_dma(phys, granule));
 }
 
 static const struct iommu_flush_ops smmu_tlb_ops = {
@@ -1652,9 +1548,7 @@ static int smmu_domain_config_s1(struct hyp_arm_smmu_v3_device *smmu,
 
 	/*
 	 * Only an empty STE or one we previously installed as pure S1 is a
-	 * legal target for S1 (re)configuration. In particular, reject NESTED
-	 * STEs — their S1CTXPTR was authored by the (untrusted) host and is
-	 * an IPA, not a hyp-owned PA.
+	 * legal target for S1 (re)configuration.
 	 */
 	if (val && FIELD_GET(STRTAB_STE_0_CFG, val) != STRTAB_STE_0_CFG_S1_TRANS)
 		return -EBUSY;
@@ -1847,7 +1741,7 @@ static int smmu_get_ref_domain(struct hyp_arm_smmu_v3_device *smmu,
 
 	iommu_node = hyp_alloc(sizeof(*iommu_node));
 	if (!iommu_node) {
-		kvm_iommu_request_hyp_alloc();
+		pkvm_iommu_request_hyp_alloc();
 		return -ENOMEM;
 	}
 
@@ -2086,155 +1980,6 @@ static int smmu_write_ste(struct hyp_arm_smmu_v3_device *smmu, u32 sid,
 	return smmu_sync_ste(smmu, sid);
 }
 
-static int smmu_domain_config_nested(struct hyp_arm_smmu_v3_device *smmu, u32 sid,
-				     struct kvm_hyp_iommu_domain *s2_domain,
-				     const struct hyp_arm_smmu_v3_s1_ctx *s1_ste,
-				     unsigned long flags,
-				     struct arm_smmu_ste *ste)
-{
-	int ret;
-
-	/* Validate incoming STE. */
-	if (!(s1_ste->ste[0] & STRTAB_STE_0_V) ||
-	    (FIELD_GET(STRTAB_STE_0_CFG, s1_ste->ste[0]) == STRTAB_STE_0_CFG_ABORT))
-		return -EINVAL;
-
-	ret = smmu_domain_config_s2(s2_domain, ste, flags & ARM_SMMU_FORCE_CACHEABLE);
-	if (ret)
-		return ret;
-
-	ste->data[0] = STRTAB_STE_0_V | FIELD_PREP(STRTAB_STE_0_CFG, STRTAB_STE_0_CFG_NESTED);
-	ste->data[0] |= s1_ste->ste[0] & ~STRTAB_STE_0_CFG;
-	/*
-	 * Never let the host enable EATS=TRANS (ATC-cached PA bypasses S2 even
-	 * with ATSCHK=1; hyp issues no CMD_ATC_INV) or STRW=EL2 (would be
-	 * ILLEGAL with Config[1]=1 anyway, but make it structural).
-	 */
-	ste->data[1] |= s1_ste->ste[1] &
-			~(STRTAB_STE_1_CONT | STRTAB_STE_1_EATS | STRTAB_STE_1_STRW);
-
-	if (smmu->options & ARM_SMMU_OPT_OVR_INSTCFG_DATA)
-		ste->data[1] |= FIELD_PREP(STRTAB_STE_1_INSTCFG, STRTAB_STE_1_INSTCFG_DATA);
-
-	if (flags & ARM_SMMU_TCU_PREFETCH_FORWARD)
-		ste->data[1] |= FIELD_PREP(STRTAB_STE_1_TCU_PREFETCH,
-					   STRTAB_STE_1_TCU_PREFETCH_FORWARD);
-	else if (flags & ARM_SMMU_TCU_PREFETCH_BACKWARD)
-		ste->data[1] |= FIELD_PREP(STRTAB_STE_1_TCU_PREFETCH,
-					   STRTAB_STE_1_TCU_PREFETCH_BACKWARD);
-
-	return 0;
-}
-
-static int smmu_install_nested_ste(struct hyp_arm_smmu_v3_device *smmu, u32 sid,
-				   struct kvm_hyp_iommu_domain *s2_domain,
-				   struct hyp_arm_smmu_v3_s1_ctx *s1_ste, unsigned long flags)
-{
-	struct arm_smmu_ste ste = {};
-	struct arm_smmu_ste *dst = smmu_get_alloc_ste_ptr(smmu, sid);
-	int ret;
-
-	if (!dst)
-		return -ENOMEM;
-	else if (dst->data[0])
-		return -EBUSY;
-
-	ret = smmu_domain_config_nested(smmu, sid, s2_domain, s1_ste, flags, &ste);
-	if (ret)
-		return ret;
-
-	ret = smmu_write_ste(smmu, sid, &ste);
-	WARN_ON(ret);
-	if (ret)
-		return ret;
-
-	if (flags & ARM_SMMU_ATTACH_DEV_LAST_SID)
-		WARN_ON(smmu_ste_cont_aggregate(smmu, sid));
-
-	return ret;
-}
-
-static int __smmu_attach_dev_nested(struct hyp_arm_smmu_v3_device *iommu,
-				  struct kvm_hyp_iommu_domain *s1_domain,
-				  struct kvm_hyp_iommu_domain *s2_domain, u32 sid, u32 pasid,
-				  unsigned long flags, void *s1_desc, size_t s1_desc_size)
-{
-	struct hyp_arm_smmu_v3_device *smmu = to_smmu(iommu);
-	struct hyp_arm_smmu_v3_domain *s1_smmu_domain = s1_domain->priv;
-	struct hyp_arm_smmu_v3_domain *s2_smmu_domain = s2_domain->priv;
-	struct hyp_arm_smmu_v3_s1_ctx *s1_ste = s1_desc;
-	int ret;
-
-	hyp_write_lock(&s1_smmu_domain->list_lock);
-	hyp_write_lock(&s2_smmu_domain->list_lock);
-	smmu_lock(iommu);
-
-	/* Setup the S2 idmap domain first. */
-	ret = smmu_fix_up_domains(smmu, s2_smmu_domain);
-	if (ret)
-		goto out_unlock;
-
-	if (pasid != 0) {
-		ret = -EINVAL;
-		goto out_unlock;
-	}
-
-	/*
-	 * We allow KVM_ARM_SMMU_DOMAIN_BYPASS since that's the only stage-2 domain we support at
-	 * the moment for nested domains.
-	 */
-	if (!(smmu->features & ARM_SMMU_FEAT_NESTING) ||
-	    !smmu_is_domain_nested(s1_smmu_domain) ||
-	    s2_smmu_domain->type != KVM_ARM_SMMU_DOMAIN_S2 ||
-	    s2_domain->domain_id != PIXEL_SMMU_IDMAP_ID ||
-	    s1_desc_size != sizeof(*s1_ste)) {
-		ret = -EINVAL;
-		goto out_unlock;
-	}
-	s2_smmu_domain->vmid = s2_domain->domain_id;
-
-	ret = smmu_get_ref_domain(smmu, s2_smmu_domain);
-	if (ret)
-		goto out_unlock;
-
-	if (!s2_smmu_domain->pgtable) {
-		ret = smmu_domain_finalise(smmu, s2_domain, 0);
-		if (ret)
-			goto out_unlock_s2_ref;
-	}
-
-
-	/* Then handle the S1 domain. */
-	s1_smmu_domain->vmid = s2_smmu_domain->vmid;
-	/*
-	 * Note: This assumes that the host and hypervisor have the same page sizes. This
-	 * must be updated if this assumption is no longer true.
-	 */
-	s1_smmu_domain->pgsize_bitmap = PAGE_SIZE;
-
-	ret = smmu_get_ref_domain(smmu, s1_smmu_domain);
-	if (ret)
-		goto out_unlock_s2_ref;
-
-	if (pasid == 0) {
-		ret = smmu_install_nested_ste(smmu, sid, s2_domain, s1_ste, flags);
-		if (!ret)
-			s2_smmu_domain->num_nested_s1++;
-	}
-
-	if (ret)
-		smmu_put_ref_domain(smmu, s1_smmu_domain);
-out_unlock_s2_ref:
-	if (ret)
-		smmu_put_ref_domain(smmu, s2_smmu_domain);
-out_unlock:
-	smmu_unlock(iommu);
-	hyp_write_unlock(&s2_smmu_domain->list_lock);
-	hyp_write_unlock(&s1_smmu_domain->list_lock);
-
-	return ret;
-}
-
 static int __smmu_attach_dev(struct hyp_arm_smmu_v3_device *iommu, struct kvm_hyp_iommu_domain *domain,
 			   u32 sid, u32 pasid, u32 pasid_bits, unsigned long flags)
 {
@@ -2247,11 +1992,6 @@ static int __smmu_attach_dev(struct hyp_arm_smmu_v3_device *iommu, struct kvm_hy
 
 	hyp_write_lock(&smmu_domain->list_lock);
 	smmu_lock(iommu);
-
-	if (smmu_is_domain_nested(smmu_domain)) {
-		ret = -EINVAL;
-		goto out_unlock;
-	}
 
 	dst = smmu_get_alloc_ste_ptr(smmu, sid);
 	if (!dst) {
@@ -2359,10 +2099,6 @@ static int __smmu_detach_dev(struct hyp_arm_smmu_v3_device *iommu, struct kvm_hy
 
 	hyp_write_lock(&smmu_domain->list_lock);
 	smmu_lock(iommu);
-	if (smmu_is_domain_nested(smmu_domain)) {
-		ret = -EINVAL;
-		goto out_unlock;
-	}
 
 	dst = smmu_get_ste_ptr(smmu, sid);
 	if (!dst) {
@@ -2474,95 +2210,7 @@ out_unlock:
 	hyp_write_unlock(&smmu_domain->list_lock);
 	/* CD table is per SID and not domain for device with PASIDs. */
 	if (!ret && cd_table && pasid == 0 && pasid_bits)
-		smmu_free_cd(hyp_phys_to_virt(cd_table), pasid_bits);
-	return ret;
-}
-
-static int __smmu_detach_dev_nested(struct hyp_arm_smmu_v3_device *iommu,
-				  struct kvm_hyp_iommu_domain *s1_domain,
-				  struct kvm_hyp_iommu_domain *s2_domain, u32 sid, u32 pasid)
-{
-	struct hyp_arm_smmu_v3_device *smmu = to_smmu(iommu);
-	struct hyp_arm_smmu_v3_domain *s1_smmu_domain = s1_domain->priv;
-	struct hyp_arm_smmu_v3_domain *s2_smmu_domain = s2_domain->priv;
-	struct arm_smmu_ste *dst;
-	u32 ste_cfg, base_sid, ste_cont;
-	u16 vmid;
-	int ret = 0;
-
-	hyp_write_lock(&s1_smmu_domain->list_lock);
-	hyp_write_lock(&s2_smmu_domain->list_lock);
-	smmu_lock(iommu);
-
-	if (!smmu_is_domain_nested(s1_smmu_domain)) {
-		ret = -EINVAL;
-		goto out;
-	}
-
-	dst = smmu_get_ste_ptr(smmu, sid);
-	if (!dst) {
-		ret = -ENODEV;
-		goto out;
-	}
-
-	ste_cfg = FIELD_GET(STRTAB_STE_0_CFG, le64_to_cpu(dst->data[0]));
-	vmid = FIELD_GET(STRTAB_STE_2_S2VMID, le64_to_cpu(dst->data[2]));
-	if (ste_cfg != STRTAB_STE_0_CFG_NESTED || vmid != s2_domain->domain_id) {
-		ret = -EACCES;
-		goto out;
-	}
-
-	/*
-	 * The STE is only installed by attach_dev_nested(pasid==0); a
-	 * non-zero-pasid detach must not be allowed to drop the S1/S2
-	 * iommu_node refs that pin this SMMU on the idmap's TLBI list
-	 * while leaving the STE live.
-	 */
-	if (pasid != 0) {
-		ret = -EINVAL;
-		goto out;
-	}
-
-	if (pasid == 0) {
-		ste_cont = FIELD_GET(STRTAB_STE_1_CONT, le64_to_cpu(dst->data[1]));
-		if (ste_cont) {
-			/* Find start of the range */
-			base_sid = (sid & ~((1UL << ste_cont) - 1));
-
-			ret = smmu_ste_cont_apply(smmu, base_sid, ste_cont, 0);
-			WARN_ON(ret);
-
-			ret = smmu_sync_ste_range(smmu, base_sid, ste_cont - 1);
-			WARN_ON(ret);
-		}
-
-		ret = smmu_clear_ste(smmu, sid);
-		if (ret)
-			goto out;
-		/*
-		 * TLBI_S2_IPA is not architecturally required to invalidate
-		 * cached combined S1+S2 entries (IHI0070G CMD_TLBI_S2_IPA).
-		 * smmu_tlb_inv_range_smmu() compensates with TLBI_NH_ALL while
-		 * num_nested_s1 > 0; once we drop to 0 that compensation stops,
-		 * so flush all VMID-0 S1/combined entries now, before any
-		 * subsequent idmap S2 change can rely on S2_IPA alone.
-		 */
-		if (--s2_smmu_domain->num_nested_s1 == 0) {
-			struct arm_smmu_cmdq_ent cmd = {
-				.opcode    = CMDQ_OP_TLBI_NH_ALL,
-				.tlbi.vmid = s2_smmu_domain->vmid,
-			};
-			WARN_ON(smmu_send_cmd(smmu, &cmd));
-		}
-	}
-
-	smmu_put_ref_domain(smmu, s1_smmu_domain);
-	smmu_put_ref_domain(smmu, s2_smmu_domain);
-
-out:
-	smmu_unlock(iommu);
-	hyp_write_unlock(&s2_smmu_domain->list_lock);
-	hyp_write_unlock(&s1_smmu_domain->list_lock);
+		pkvm_iommu_free_pages(hyp_phys_to_virt(cd_table));
 	return ret;
 }
 
@@ -2583,18 +2231,22 @@ static int smmu_map_pages(struct kvm_hyp_iommu_domain *domain, unsigned long iov
 	    !IS_ALIGNED(iova | paddr, pgsize))
 		return -EINVAL;
 
-	ret = iommu_pkvm_use_dma(paddr, size);
+	ret = pkvm_iommu_use_dma(paddr, size);
 	if (ret)
 		return ret;
 	hyp_spin_lock(&smmu_domain->pgt_lock);
-	ret = pgtable->ops.map_pages(&pgtable->ops, iova, paddr,
-				    pgsize, pgcount, prot, 0, &mapped);
+	/* The page table code stops at the end of each table */
+	do {
+		ret = pgtable->ops.map_pages(&pgtable->ops, iova + mapped,
+					    paddr + mapped, pgsize,
+					    (size - mapped) / pgsize, prot, 0, &mapped);
+	} while (!ret && mapped < size);
 	if (mapped)
 		smmu_domain->pgt_version++;
 	hyp_spin_unlock(&smmu_domain->pgt_lock);
 	*total_mapped += mapped;
 	if (mapped < size)
-		WARN_ON(iommu_pkvm_unuse_dma(paddr + mapped, size - mapped));
+		WARN_ON(pkvm_iommu_unuse_dma(paddr + mapped, size - mapped));
 	return ret;
 }
 
@@ -3015,54 +2667,31 @@ static int smmu_init_idmap(void)
 }
 
 static int smmu_attach_dev(pkvm_handle_t iommu, struct kvm_hyp_iommu_domain *domain,
-			   pkvm_handle_t dev, u32 pasid, u32 pasid_bits, unsigned long flags)
+			   unsigned int dev, u32 pasid, u32 pasid_bits, unsigned long flags)
 {
 	struct hyp_arm_smmu_v3_device *smmu = smmu_id_to_device(iommu);
 
-	if (!smmu || dev > U32_MAX || pasid_bits > 20)
+	if (!smmu || pasid_bits > 20)
 		return -EINVAL;
 	return __smmu_attach_dev(smmu, domain, dev, pasid, pasid_bits, flags);
 }
 
-static int smmu_attach_dev_nested(pkvm_handle_t iommu, struct kvm_hyp_iommu_domain *domain,
-				  pkvm_handle_t dev, u32 pasid, unsigned long flags,
-				  void *s1_desc, size_t s1_desc_size)
-{
-	struct hyp_arm_smmu_v3_device *smmu = smmu_id_to_device(iommu);
-
-	if (!smmu || dev > U32_MAX)
-		return -EINVAL;
-	return __smmu_attach_dev_nested(smmu, domain, &smmu_idmap_domain,
-					dev, pasid, flags, s1_desc, s1_desc_size);
-}
-
 static int smmu_detach_dev(pkvm_handle_t iommu, struct kvm_hyp_iommu_domain *domain,
-			   pkvm_handle_t dev, u32 pasid)
+			   unsigned int dev, u32 pasid)
 {
 	struct hyp_arm_smmu_v3_device *smmu = smmu_id_to_device(iommu);
 
-	if (!smmu || dev > U32_MAX)
+	if (!smmu)
 		return -EINVAL;
-	if (smmu_is_domain_nested(domain->priv))
-		return __smmu_detach_dev_nested(smmu, domain, &smmu_idmap_domain, dev, pasid);
 	return __smmu_detach_dev(smmu, domain, dev, pasid);
 }
 
-static int smmu_set_identity(pkvm_handle_t iommu, pkvm_handle_t dev,
+static int smmu_set_identity(pkvm_handle_t iommu, u32 dev,
 			     bool on, unsigned long flags)
 {
 	if (on)
 		return smmu_attach_dev(iommu, &smmu_idmap_domain, dev, 0, 0, flags);
 	return smmu_detach_dev(iommu, &smmu_idmap_domain, dev, 0);
-}
-
-static int smmu_nested_cfg_sync(pkvm_handle_t iommu, void *cmd, size_t size)
-{
-	struct hyp_arm_smmu_v3_device *smmu = smmu_id_to_device(iommu);
-
-	if (!smmu)
-		return -ENODEV;
-	return __smmu_nested_cfg_sync(smmu, cmd, size);
 }
 
 static int smmu_dev_block_dma(pkvm_handle_t iommu, u32 sid, bool is_host2guest)
@@ -3085,18 +2714,15 @@ static void smmu_host_stage2_idmap_complete(bool map)
 }
 
 /* Shared with the kernel driver in EL1 */
-struct kvm_iommu_ops smmu_ops = {
+struct pkvm_iommu_ops smmu_ops = {
 	.init				= smmu_init,
 
 	.alloc_domain			= smmu_alloc_domain,
 	.free_domain			= smmu_free_domain,
 	.iotlb_sync			= smmu_iotlb_sync,
 	.attach_dev			= smmu_attach_dev,
-	.attach_dev_nested		= smmu_attach_dev_nested,
 	.detach_dev			= smmu_detach_dev,
 
-	.nested_cfg_sync		= smmu_nested_cfg_sync,
-	.iotlb_inv_nested_domain	= smmu_iotlb_inv_nested_domain,
 	.map_pages			= smmu_map_pages,
 	.unmap_pages			= smmu_unmap_pages,
 	.iova_to_phys			= smmu_iova_to_phys,
