@@ -250,7 +250,7 @@ dhd_dbg_ring_push(dhd_dbg_ring_t *ring, dhd_dbg_ring_entry_t *hdr, void *data)
 	 * Do not lock the ring buffer if interrupts are disabled because
 	 * unlocking the debug ring lock enables interrupts.
 	 */
-	if (in_irq() || irqs_disabled()) {
+	if (in_hardirq() || irqs_disabled()) {
 		return BCME_BUSY;
 	}
 #endif /* defined(__linux__) */

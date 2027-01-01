@@ -83,6 +83,16 @@
 #include <linux/init.h>
 #include <linux/mm.h>
 #include <linux/string.h>
+
+static inline char *strncpy(char *dest, const char *src, size_t count)
+{
+	size_t len = strnlen(src, count);
+
+	memcpy(dest, src, len);
+	memset(dest + len, 0, count - len);
+	return dest;
+}
+
 #include <linux/pci.h>
 #include <linux/interrupt.h>
 #include <linux/kthread.h>

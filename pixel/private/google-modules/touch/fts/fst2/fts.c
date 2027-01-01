@@ -2703,7 +2703,7 @@ static int parse_dt(struct device *dev, struct fts_ts_info *info)
 			panel = of_drm_find_panel(panelmap.np);
 			of_node_put(panelmap.np);
 			if (!IS_ERR_OR_NULL(panel)) {
-				bdata->panel = panel;
+				drm_panel_put(panel);
 				break;
 			}
 		}

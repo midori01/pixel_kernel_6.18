@@ -197,7 +197,7 @@ static void google_cdd_task(int cpu, struct task_struct *v_task)
 	cdd_log->task[cpu][i].task = v_task;
 	cdd_log->task[cpu][i].pid = v_task->pid;
 	cdd_log->task[cpu][i].se_exec_start = v_task->se.exec_start;
-	strncpy(cdd_log->task[cpu][i].task_comm, v_task->comm, TASK_COMM_LEN - 1);
+	strscpy_pad(cdd_log->task[cpu][i].task_comm, v_task->comm);
 }
 
 static void google_cdd_sched_switch(void *ignore, bool preempt, struct task_struct *prev,

@@ -543,7 +543,7 @@ static int da9188_gpio_probe(struct platform_device *pdev)
 	priv->gc = da9188_gpio_chip;
 	priv->gc.label = pdev->name;
 	priv->gc.parent = dev;
-	priv->gc.fwnode = of_node_to_fwnode(dev->of_node);
+	priv->gc.fwnode = of_fwnode_handle(dev->of_node);
 
 	ret = devm_gpiochip_add_data(dev, &priv->gc, priv);
 	if (ret < 0) {

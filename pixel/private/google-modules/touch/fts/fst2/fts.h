@@ -103,7 +103,6 @@ struct fts_hw_platform_data {
 	int (*power)(bool on);
 	int irq_gpio;
 	int reset_gpio;
-	struct drm_panel *panel;
 	u8 mm2px;
 	bool sensor_inverted_x;
 	bool sensor_inverted_y;

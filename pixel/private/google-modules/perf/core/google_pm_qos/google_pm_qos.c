@@ -653,18 +653,18 @@ static struct google_freq_tracker *__google_register_cpufreq(struct cpufreq_poli
 	dev = get_cpu_device(policy->cpu);
 
 	err = __google_pm_qos_register_cpufreq_request("default_min", 0, policy,
-					policy->min_freq_req);
+					&policy->min_freq_req);
 	if (err < 0) {
 		pr_err("%s: cpufreq %s fail to register default_min request.\n", __func__,
 				dev_name(dev));
 		goto err_out;
 	}
 	err = __google_pm_qos_register_cpufreq_request("default_max", 0, policy,
-					policy->max_freq_req);
+					&policy->max_freq_req);
 	if (err < 0) {
 		pr_err("%s: cpufreq %s fail to register default_max request.\n", __func__,
 				dev_name(dev));
-		__google_pm_qos_unregister_cpufreq_request(policy, policy->min_freq_req);
+		__google_pm_qos_unregister_cpufreq_request(policy, &policy->min_freq_req);
 		goto err_out;
 	}
 	return tracker;
@@ -862,8 +862,8 @@ static void __google_unregister_cpufreq(struct cpufreq_policy *policy,
 					struct google_freq_tracker *tracker)
 {
 
-	__google_pm_qos_unregister_cpufreq_request(policy, policy->min_freq_req);
-	__google_pm_qos_unregister_cpufreq_request(policy, policy->max_freq_req);
+	__google_pm_qos_unregister_cpufreq_request(policy, &policy->min_freq_req);
+	__google_pm_qos_unregister_cpufreq_request(policy, &policy->max_freq_req);
 
 	if (list_empty(&tracker->freq_requests)) {
 		debugfs_remove(tracker->debugfs_node);

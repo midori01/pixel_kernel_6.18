@@ -47,7 +47,7 @@ int gcip_signal_dma_fence_with_status(struct dma_fence *fence, int error, bool i
 	 * This loop will be executed exactly once for cur == @fence, if @fence is not an array.
 	 */
 	dma_fence_unwrap_for_each(cur, &iter, fence) {
-		spin_lock_irqsave(cur->lock, flags);
+		dma_fence_lock_irqsave(cur, flags);
 		/* don't signal fence twice */
 		if (unlikely(test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &cur->flags)))
 			goto cont_unlock;
@@ -57,7 +57,7 @@ int gcip_signal_dma_fence_with_status(struct dma_fence *fence, int error, bool i
 		/* Success as long as at least one fence was not signaled. */
 		ret = 0;
 cont_unlock:
-		spin_unlock_irqrestore(cur->lock, flags);
+		dma_fence_unlock_irqrestore(cur, flags);
 	}
 
 	return ret;
@@ -465,7 +465,7 @@ void gcip_dma_fence_array_disable_signaling(struct dma_fence *fence)
 	if (!dma_fence_is_array(fence))
 		return;
 
-	spin_lock_irqsave(fence->lock, flags);
+	dma_fence_lock_irqsave(fence, flags);
 
 	if (!test_bit(DMA_FENCE_FLAG_ENABLE_SIGNAL_BIT, &fence->flags))
 		goto out;
@@ -478,5 +478,5 @@ void gcip_dma_fence_array_disable_signaling(struct dma_fence *fence)
 	clear_bit(DMA_FENCE_FLAG_ENABLE_SIGNAL_BIT, &fence->flags);
 
 out:
-	spin_unlock_irqrestore(fence->lock, flags);
+	dma_fence_unlock_irqrestore(fence, flags);
 }

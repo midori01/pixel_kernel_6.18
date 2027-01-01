@@ -592,11 +592,7 @@ static int gsa_data_xfer_prepare_locked(struct gsa_mbox *mb)
 
 static void gsa_data_xfer_finish_locked(struct gsa_mbox *mb)
 {
-	int rc;
-
-	rc = pm_runtime_put(mb->dev);
-	if (rc < 0)
-		dev_err(mb->dev, "failed to suspend pm_runtime device (%d)\n", rc);
+	pm_runtime_put(mb->dev);
 }
 
 #endif /* CONFIG_GSA_PKVM */

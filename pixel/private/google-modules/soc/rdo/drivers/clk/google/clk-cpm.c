@@ -292,19 +292,22 @@ static unsigned long goog_cpm_clk_recacl_rate(struct clk_hw *hw,
 	return goog_cpm_clk_send_mbox_msg_recalc_rate(cpm_clk);
 }
 
-static long goog_cpm_clk_round_rate(struct clk_hw *hw, unsigned long rate,
-				    unsigned long *parent_rate)
+static int goog_cpm_clk_determine_rate(struct clk_hw *hw, struct clk_rate_request *req)
 {
 	struct goog_cpm_clk *cpm_clk = to_goog_cpm_clk(hw);
 
 	dev_dbg(cpm_clk->dev_data->dev, "%s: lpcm_id %d, clock_id %d: round rate\n",
 		cpm_clk->name, cpm_clk->lpcm_id, cpm_clk->clock_id);
 	for (int i = 0; i < cpm_clk->nr_rates; i++) {
-		if (cpm_clk->rates[i] >= rate)
-			return cpm_clk->rates[i];
+		if (cpm_clk->rates[i] >= req->rate) {
+			req->rate = cpm_clk->rates[i];
+			return 0;
+		}
 	}
-	if (cpm_clk->nr_rates > 0)
-		return cpm_clk->rates[cpm_clk->nr_rates - 1];
+	if (cpm_clk->nr_rates > 0) {
+		req->rate = cpm_clk->rates[cpm_clk->nr_rates - 1];
+		return 0;
+	}
 	return -EINVAL;
 }
 
@@ -422,7 +425,7 @@ static void goog_cpm_clk_disable(struct clk_hw *hw)
 static const struct clk_ops goog_cpm_mutable_rate_clk_ops = {
 	.set_rate = goog_cpm_clk_set_rate,
 	.recalc_rate = goog_cpm_clk_recacl_rate,
-	.round_rate = goog_cpm_clk_round_rate,
+	.determine_rate = goog_cpm_clk_determine_rate,
 	.prepare = goog_cpm_clk_prepare,
 	.unprepare = goog_cpm_clk_unprepare,
 };

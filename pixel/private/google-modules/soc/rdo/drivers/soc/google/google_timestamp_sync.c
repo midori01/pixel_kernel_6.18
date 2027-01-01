@@ -16,8 +16,9 @@
  *
  * @gtc_tick: Global Timestamp Counter (GTC) counter/tick value.
  * @printk_clock: Kernel clock value used by printk time.
- * @systime_snapshot: Contains kernel clock times (real, boot, mono raw)
- *                    and the related clock source counter value.
+ * @real: Wall-clock time.
+ * @boot: Time since boot including suspend.
+ * @raw: Raw monotonic time.
  *
  * This structure is internally used to maintain a snapshot of different kernel
  * clock times alongside the GTC counter/tick value. It facilitates
@@ -27,7 +28,9 @@
 struct timestamp_sync_snapshot {
 	u64 gtc_tick;
 	u64 printk_clock;
-	struct system_time_snapshot systime_snapshot;
+	ktime_t real;
+	ktime_t boot;
+	ktime_t raw;
 };
 
 struct timestamp_sync_ring_buffer {
@@ -58,7 +61,7 @@ u64 goog_gtc_ticks_to_boottime(u64 gtc_tick)
 	read_unlock_irqrestore(&ts_buffer.lock, flags);
 
 	snapshot_gtc_tick = temp_snapshot.gtc_tick;
-	snapshot_boot = temp_snapshot.systime_snapshot.boot;
+	snapshot_boot = temp_snapshot.boot;
 
 	/*
 	 * Addressing negative GTC offset handling:
@@ -89,6 +92,7 @@ void goog_timestamp_sync_snapshot_update(void)
 	unsigned long flags;
 	unsigned int next_idx;
 	struct timestamp_sync_snapshot *snapshot;
+	struct system_time_snapshot systime_snapshot;
 
 	write_lock_irqsave(&ts_buffer.lock, flags);
 
@@ -101,16 +105,23 @@ void goog_timestamp_sync_snapshot_update(void)
 	 * monent the system time snapshot is taken.
 	 */
 	gtc_tick_before = goog_gtc_get_counter();
-	ktime_get_snapshot(&snapshot->systime_snapshot);
+	ktime_get_snapshot_id(CLOCK_REALTIME, &systime_snapshot);
+	if (!systime_snapshot.valid)
+		goto out;
+
 	snapshot->printk_clock = local_clock();
 	gtc_tick_after = goog_gtc_get_counter();
 
+	snapshot->real = systime_snapshot.systime;
+	snapshot->boot = systime_snapshot.boot;
+	snapshot->raw = systime_snapshot.monoraw;
 	snapshot->gtc_tick = (gtc_tick_before + gtc_tick_after) >> 1;
 
 	ts_buffer.latest_idx = next_idx;
 	if (ts_buffer.count < TIMESTAMP_SYNC_BUFFER_SIZE)
 		ts_buffer.count++;
 
+out:
 	write_unlock_irqrestore(&ts_buffer.lock, flags);
 }
 EXPORT_SYMBOL_GPL(goog_timestamp_sync_snapshot_update);
@@ -122,14 +133,14 @@ static void __timestamp_sync_snapshot_to_data(const struct timestamp_sync_snapsh
 	u64 local_gtc_nsec;
 
 	/* rtc_ktime_to_tm isn't used here because it rounds up the nanosecond portion */
-	ts = ktime_to_timespec64(snapshot->systime_snapshot.real);
+	ts = ktime_to_timespec64(snapshot->real);
 	local_gtc_nsec = goog_gtc_ticks_to_ns(snapshot->gtc_tick);
 
 	rtc_time64_to_tm(ts.tv_sec, &data->tm);
 	data->tv_nsec = ts.tv_nsec;
 
 	data->gtc_sec = div64_u64_rem(local_gtc_nsec, NSEC_PER_SEC, &data->gtc_nsec);
-	data->mono_raw = snapshot->systime_snapshot.raw;
+	data->mono_raw = snapshot->raw;
 	data->printk_clock = snapshot->printk_clock;
 }
 

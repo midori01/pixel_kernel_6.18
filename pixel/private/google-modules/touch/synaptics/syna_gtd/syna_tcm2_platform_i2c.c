@@ -207,144 +207,144 @@ static void syna_parse_test_limit_name(struct syna_hw_interface *hw_if,
 	/* pt05 */
 	retval = of_property_read_string_index(np, "synaptics,pt05_high_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt05_high_limit_name, name, sizeof(hw_if->pt05_high_limit_name));
+		strscpy(hw_if->pt05_high_limit_name, name, sizeof(hw_if->pt05_high_limit_name));
 	} else {
-		strncpy(hw_if->pt05_high_limit_name, "synaptics,pt05_high",
+		strscpy(hw_if->pt05_high_limit_name, "synaptics,pt05_high",
 				sizeof(hw_if->pt05_high_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt05_low_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt05_low_limit_name, name, sizeof(hw_if->pt05_low_limit_name));
+		strscpy(hw_if->pt05_low_limit_name, name, sizeof(hw_if->pt05_low_limit_name));
 	} else {
-		strncpy(hw_if->pt05_low_limit_name, "synaptics,pt05_low",
+		strscpy(hw_if->pt05_low_limit_name, "synaptics,pt05_low",
 				sizeof(hw_if->pt05_low_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt05_gap_x_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt05_gap_x_limit_name, name, sizeof(hw_if->pt05_gap_x_limit_name));
+		strscpy(hw_if->pt05_gap_x_limit_name, name, sizeof(hw_if->pt05_gap_x_limit_name));
 	} else {
-		strncpy(hw_if->pt05_gap_x_limit_name, "synaptics,pt05_gap_x",
+		strscpy(hw_if->pt05_gap_x_limit_name, "synaptics,pt05_gap_x",
 				sizeof(hw_if->pt05_gap_x_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt05_gap_y_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt05_gap_y_limit_name, name, sizeof(hw_if->pt05_gap_y_limit_name));
+		strscpy(hw_if->pt05_gap_y_limit_name, name, sizeof(hw_if->pt05_gap_y_limit_name));
 	} else {
-		strncpy(hw_if->pt05_gap_y_limit_name, "synaptics,pt05_gap_y",
+		strscpy(hw_if->pt05_gap_y_limit_name, "synaptics,pt05_gap_y",
 				sizeof(hw_if->pt05_gap_y_limit_name));
 	}
 
 	/* pt0a */
 	retval = of_property_read_string_index(np, "synaptics,pt0a_high_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt0a_high_limit_name, name, sizeof(hw_if->pt0a_high_limit_name));
+		strscpy(hw_if->pt0a_high_limit_name, name, sizeof(hw_if->pt0a_high_limit_name));
 	} else {
-		strncpy(hw_if->pt0a_high_limit_name, "synaptics,pt0a_high",
+		strscpy(hw_if->pt0a_high_limit_name, "synaptics,pt0a_high",
 				sizeof(hw_if->pt0a_high_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt0a_low_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt0a_low_limit_name, name, sizeof(hw_if->pt0a_low_limit_name));
+		strscpy(hw_if->pt0a_low_limit_name, name, sizeof(hw_if->pt0a_low_limit_name));
 	} else {
-		strncpy(hw_if->pt0a_low_limit_name, "synaptics,pt0a_low",
+		strscpy(hw_if->pt0a_low_limit_name, "synaptics,pt0a_low",
 				sizeof(hw_if->pt0a_low_limit_name));
 	}
 
 	/* pt10 */
 	retval = of_property_read_string_index(np, "synaptics,pt10_high_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt10_high_limit_name, name, sizeof(hw_if->pt10_high_limit_name));
+		strscpy(hw_if->pt10_high_limit_name, name, sizeof(hw_if->pt10_high_limit_name));
 	} else {
-		strncpy(hw_if->pt10_high_limit_name, "synaptics,pt10_high",
+		strscpy(hw_if->pt10_high_limit_name, "synaptics,pt10_high",
 				sizeof(hw_if->pt10_high_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt10_low_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt10_low_limit_name, name, sizeof(hw_if->pt10_low_limit_name));
+		strscpy(hw_if->pt10_low_limit_name, name, sizeof(hw_if->pt10_low_limit_name));
 	} else {
-		strncpy(hw_if->pt10_low_limit_name, "synaptics,pt10_low",
+		strscpy(hw_if->pt10_low_limit_name, "synaptics,pt10_low",
 				sizeof(hw_if->pt10_low_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt10_gap_x_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt10_gap_x_limit_name, name, sizeof(hw_if->pt10_gap_x_limit_name));
+		strscpy(hw_if->pt10_gap_x_limit_name, name, sizeof(hw_if->pt10_gap_x_limit_name));
 	} else {
-		strncpy(hw_if->pt10_gap_x_limit_name, "synaptics,pt10_gap_x",
+		strscpy(hw_if->pt10_gap_x_limit_name, "synaptics,pt10_gap_x",
 				sizeof(hw_if->pt10_gap_x_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt10_gap_y_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt10_gap_y_limit_name, name, sizeof(hw_if->pt10_gap_y_limit_name));
+		strscpy(hw_if->pt10_gap_y_limit_name, name, sizeof(hw_if->pt10_gap_y_limit_name));
 	} else {
-		strncpy(hw_if->pt10_gap_y_limit_name, "synaptics,pt10_gap_y",
+		strscpy(hw_if->pt10_gap_y_limit_name, "synaptics,pt10_gap_y",
 				sizeof(hw_if->pt10_gap_y_limit_name));
 	}
 
 	/* pt11 */
 	retval = of_property_read_string_index(np, "synaptics,pt11_high_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt11_high_limit_name, name, sizeof(hw_if->pt11_high_limit_name));
+		strscpy(hw_if->pt11_high_limit_name, name, sizeof(hw_if->pt11_high_limit_name));
 	} else {
-		strncpy(hw_if->pt11_high_limit_name, "synaptics,pt11_high",
+		strscpy(hw_if->pt11_high_limit_name, "synaptics,pt11_high",
 				sizeof(hw_if->pt11_high_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt11_low_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt11_low_limit_name, name, sizeof(hw_if->pt11_low_limit_name));
+		strscpy(hw_if->pt11_low_limit_name, name, sizeof(hw_if->pt11_low_limit_name));
 	} else {
-		strncpy(hw_if->pt11_low_limit_name, "synaptics,pt11_low",
+		strscpy(hw_if->pt11_low_limit_name, "synaptics,pt11_low",
 				sizeof(hw_if->pt11_low_limit_name));
 	}
 
 	/* pt12 */
 	retval = of_property_read_string_index(np, "synaptics,pt12_high_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt12_high_limit_name, name, sizeof(hw_if->pt12_high_limit_name));
+		strscpy(hw_if->pt12_high_limit_name, name, sizeof(hw_if->pt12_high_limit_name));
 	} else {
-		strncpy(hw_if->pt12_high_limit_name, "synaptics,pt12_high",
+		strscpy(hw_if->pt12_high_limit_name, "synaptics,pt12_high",
 				sizeof(hw_if->pt12_high_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt12_low_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt12_low_limit_name, name, sizeof(hw_if->pt12_low_limit_name));
+		strscpy(hw_if->pt12_low_limit_name, name, sizeof(hw_if->pt12_low_limit_name));
 	} else {
-		strncpy(hw_if->pt12_low_limit_name, "synaptics,pt12_low",
+		strscpy(hw_if->pt12_low_limit_name, "synaptics,pt12_low",
 				sizeof(hw_if->pt12_low_limit_name));
 	}
 
 	/* pt16 */
 	retval = of_property_read_string_index(np, "synaptics,pt16_high_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt16_high_limit_name, name, sizeof(hw_if->pt16_high_limit_name));
+		strscpy(hw_if->pt16_high_limit_name, name, sizeof(hw_if->pt16_high_limit_name));
 	} else {
-		strncpy(hw_if->pt16_high_limit_name, "synaptics,pt16_high",
+		strscpy(hw_if->pt16_high_limit_name, "synaptics,pt16_high",
 				sizeof(hw_if->pt16_high_limit_name));
 	}
 
 	retval = of_property_read_string_index(np, "synaptics,pt16_low_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt16_low_limit_name, name, sizeof(hw_if->pt16_low_limit_name));
+		strscpy(hw_if->pt16_low_limit_name, name, sizeof(hw_if->pt16_low_limit_name));
 	} else {
-		strncpy(hw_if->pt16_low_limit_name, "synaptics,pt16_low",
+		strscpy(hw_if->pt16_low_limit_name, "synaptics,pt16_low",
 				sizeof(hw_if->pt16_low_limit_name));
 	}
 
 	/*pt tag moisture*/
 	retval = of_property_read_string_index(np, "synaptics,pt_tag_moisture_name", index, &name);
 	if (retval == 0) {
-		strncpy(hw_if->pt_tag_moisture_limit_name, name,
+		strscpy(hw_if->pt_tag_moisture_limit_name, name,
 				sizeof(hw_if->pt_tag_moisture_limit_name));
 	} else {
-		strncpy(hw_if->pt_tag_moisture_limit_name, "synaptics,pt_tag_moisture",
+		strscpy(hw_if->pt_tag_moisture_limit_name, "synaptics,pt_tag_moisture",
 				sizeof(hw_if->pt_tag_moisture_limit_name));
 	}
 }
@@ -363,10 +363,10 @@ static inline void google_parse_panel_setting(struct syna_hw_interface *hw_if,
 			"synaptics,firmware_names",
 			setting_id, &name);
 	if (retval < 0) {
-		strncpy(hw_if->fw_name, FW_IMAGE_NAME,
+		strscpy(hw_if->fw_name, FW_IMAGE_NAME,
 				sizeof(hw_if->fw_name));
 	} else {
-		strncpy(hw_if->fw_name, name, sizeof(hw_if->fw_name));
+		strscpy(hw_if->fw_name, name, sizeof(hw_if->fw_name));
 	}
 	LOGD("Firmware name %s from device tree", hw_if->fw_name);
 
@@ -390,7 +390,7 @@ static inline int google_parse_panel_setting_id(struct syna_hw_interface *hw_if,
 		return -EINVAL;
 
 	if (!of_property_read_bool(np, "synaptics,panel_map")) {
-		strncpy(hw_if->fw_name, FW_IMAGE_NAME, sizeof(hw_if->fw_name));
+		strscpy(hw_if->fw_name, FW_IMAGE_NAME, sizeof(hw_if->fw_name));
 		return 0;
 	};
 
@@ -408,6 +408,7 @@ static inline int google_parse_panel_setting_id(struct syna_hw_interface *hw_if,
 		if (IS_ERR_OR_NULL(panel)) {
 			continue;
 		}
+		drm_panel_put(panel);
 		return panelmap.args[0];
 	}
 }

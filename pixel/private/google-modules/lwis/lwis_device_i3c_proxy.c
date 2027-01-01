@@ -178,6 +178,8 @@ static int lwis_i3c_proxy_device_resume(struct lwis_device *lwis_dev)
 			dev_err(i3c_proxy_dev->base_dev.dev, "Failed to do I3C DAA(%d)\n", ret);
 			return ret;
 		}
+		/* The core registers new devices from a work item */
+		flush_work(&master->reg_work);
 
 		i3c_bus_for_each_i3cdev(&master->bus, i3cdev) {
 			if (i3cdev == master->this)

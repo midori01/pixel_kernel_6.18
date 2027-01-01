@@ -74,7 +74,7 @@ int lwis_pwrseq_enable(struct list_head *list, const char *name)
 	if (!pwrseq_info)
 		return -EINVAL;
 
-	return pwrseq_power_on(pwrseq_info->pwrseq);
+	return pwrseq_enable(pwrseq_info->pwrseq);
 }
 
 int lwis_pwrseq_disable(struct list_head *list, const char *name)
@@ -86,7 +86,7 @@ int lwis_pwrseq_disable(struct list_head *list, const char *name)
 	if (!pwrseq_info)
 		return -EINVAL;
 
-	return pwrseq_power_off(pwrseq_info->pwrseq);
+	return pwrseq_disable(pwrseq_info->pwrseq);
 }
 
 void lwis_pwrseq_print(struct list_head *list)

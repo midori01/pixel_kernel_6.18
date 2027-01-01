@@ -157,7 +157,7 @@ static void panel_bridge_atomic_enable_internal(struct drm_bridge *bridge)
 }
 
 static void panel_bridge_atomic_disable(struct drm_bridge *bridge,
-					struct drm_atomic_state *state)
+					struct drm_atomic_commit *state)
 {
 	struct goog_display_core *display_core = bridge->driver_private;
 
@@ -248,7 +248,7 @@ static void panel_bridge_mode_set(struct drm_bridge *bridge, const struct drm_di
 }
 
 static void panel_bridge_atomic_enable(struct drm_bridge *bridge,
-				       struct drm_atomic_state *state)
+				       struct drm_atomic_commit *state)
 {
 	struct goog_display_core *display_core = bridge->driver_private;
 	struct drm_connector *connector;
@@ -309,7 +309,7 @@ static const struct drm_bridge_funcs panel_bridge_funcs = {
 #endif
 	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
-	.atomic_reset = drm_atomic_helper_bridge_reset,
+	.atomic_create_state = drm_atomic_helper_bridge_create_state,
 	.atomic_check = panel_bridge_atomic_check,
 };
 

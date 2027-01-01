@@ -37,15 +37,10 @@ static void sbb_mux_gpio_controller_get(struct sbb_gpio_tracker *tracker)
 
 static void sbb_mux_gpio_controller_put(struct sbb_gpio_tracker *tracker)
 {
-	int ret;
-
 	if (!tracker->pinctrl_pdev)
 		return;
 
-	ret = pm_runtime_put(&tracker->pinctrl_pdev->dev);
-	if (ret < 0)
-		pr_err("sbb-mux: Failed to put GPIO controller device for GPIO %s, err %d\n",
-		tracker->name, ret);
+	pm_runtime_put(&tracker->pinctrl_pdev->dev);
 }
 
 static struct kobject *primary_sysfs_folder;

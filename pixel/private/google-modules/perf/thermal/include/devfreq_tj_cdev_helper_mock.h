@@ -141,7 +141,7 @@ devfreq_tj_of_cooling_device_register(struct device *dev,
 #if IS_ENABLED(CONFIG_DEVFREQ_TJ_CDEV_HELPER_KUNIT_TEST)
 	return mock_of_cooling_device_register(dev, np, type, devdata, ops);
 #else
-	return devm_thermal_of_cooling_device_register(dev, np, type, devdata, ops);
+	return devm_thermal_of_cooling_device_register(dev, 0, type, devdata, ops);
 #endif
 }
 

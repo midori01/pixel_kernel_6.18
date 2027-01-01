@@ -233,10 +233,6 @@ static int dhdpcie_pm_system_resume_noirq(struct device *dev);
 
 static void dhdpcie_config_save_restore_coherent(dhd_bus_t *bus, bool state);
 
-#ifdef CONFIG_PCIE_PTM
-int pci_enable_ptm(struct pci_dev *dev, u8 *granularity);
-#endif /* CONFIG_PCIE_PTM */
-
 uint32
 dhdpcie_access_cap(struct pci_dev *pdev, int cap, uint offset, bool is_ext, bool is_write,
 	uint32 writeval);
@@ -578,7 +574,6 @@ dhd_ptm_cfg_enable(dhd_bus_t *bus)
 {
 #ifdef CONFIG_PCIE_PTM
 	int ret = 0;
-	u8 granularity = 0; /* init with unknown */
 #endif /* CONFIG_PCIE_PTM */
 
 	if (!dhd_chip_support_ptm(bus)) {
@@ -587,7 +582,7 @@ dhd_ptm_cfg_enable(dhd_bus_t *bus)
 
 #ifdef CONFIG_PCIE_PTM
 	/* enable EP's PTM if RC supports */
-	ret = pci_enable_ptm(bus->dev, &granularity);
+	ret = pci_enable_ptm(bus->dev);
 	if (ret) {
 		DHD_ERROR(("%s failed to enable RC/EP PTM. ret: %d\n", __FUNCTION__, ret));
 		goto exit;

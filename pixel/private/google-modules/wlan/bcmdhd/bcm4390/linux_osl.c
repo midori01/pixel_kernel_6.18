@@ -39,6 +39,8 @@
 #include <linux/delay.h>
 #include <linux/vmalloc.h>
 #include <linux/namei.h>
+#include <linux/mount.h>
+#include <linux/security.h>
 #include <pcicfg.h>
 
 #if defined(BCMASSERT_LOG) && !defined(OEM_ANDROID)
@@ -80,12 +82,6 @@ struct osl_timer {
  * dump is going to be supported, this needs to be relooked
  */
 #define FATAL_LOGBUF_SIZE	(256 * 1024)
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
-#define USER_NS mnt_user_ns(path.mnt),
-#else
-#define USER_NS
-#endif
 #endif /* NICBUILD && WL_MACDBG */
 
 #if defined(CUSTOMER_HW4_DEBUG) || defined(CUSTOMER_HW2_DEBUG) || \
@@ -2344,7 +2340,7 @@ osl_spin_lock(void *lock)
 	if (lock) {
 #ifdef DHD_USE_SPIN_LOCK_BH
 		/* Calling spin_lock_bh with both irq and non-irq context will lead to deadlock */
-		ASSERT(!in_irq() && !irqs_disabled());
+		ASSERT(!in_hardirq() && !irqs_disabled());
 		spin_lock_bh((spinlock_t *)lock);
 #else
 		spin_lock_irqsave((spinlock_t *)lock, flags);
@@ -2360,7 +2356,7 @@ osl_spin_unlock(void *lock, unsigned long flags)
 	if (lock) {
 #ifdef DHD_USE_SPIN_LOCK_BH
 		/* Calling spin_lock_bh with both irq and non-irq context will lead to deadlock */
-		ASSERT(!in_irq() && !irqs_disabled());
+		ASSERT(!in_hardirq() && !irqs_disabled());
 		spin_unlock_bh((spinlock_t *)lock);
 #else
 		spin_unlock_irqrestore((spinlock_t *)lock, flags);
@@ -2428,7 +2424,7 @@ osl_dma_lock(osl_t *osh)
 	 * Please refer to the __local_bh_enable_ip() function
 	 * in kernel/softirq.c to understand the condtion.
 	 */
-	if (likely(in_irq() || irqs_disabled())) {
+	if (likely(in_hardirq() || irqs_disabled())) {
 		spin_lock(&osh->dma_lock);
 	} else {
 		spin_lock_bh(&osh->dma_lock);
@@ -2584,10 +2580,10 @@ osl_create_directory(const char *pathname, int mode)
 	struct dentry *dentry;
 	int err;
 
-	dentry = kern_path_create(AT_FDCWD, pathname, &path, LOOKUP_DIRECTORY);
+	dentry = start_creating_path(AT_FDCWD, pathname, &path, LOOKUP_DIRECTORY);
 	if (IS_ERR(dentry)) {
 		err = PTR_ERR(dentry);
-		printf("%s: kern_path_create failed %d\n", __FUNCTION__, err);
+		printf("%s: start_creating_path failed %d\n", __FUNCTION__, err);
 		return BCME_ERROR;
 	}
 
@@ -2598,12 +2594,13 @@ osl_create_directory(const char *pathname, int mode)
 		goto exit;
 	}
 
-	err = vfs_mkdir(USER_NS path.dentry->d_inode, dentry, mode);
+	dentry = vfs_mkdir(mnt_idmap(path.mnt), path.dentry->d_inode, dentry, mode, NULL);
+	err = PTR_ERR_OR_ZERO(dentry);
 	if (err) {
 		printf("%s: failed to create %s %d\n", __FUNCTION__, pathname, err);
 	}
 exit:
-	done_path_create(&path, dentry);
+	end_creating_path(&path, dentry);
 	return err ? BCME_ERROR : BCME_OK;
 }
 

@@ -226,6 +226,11 @@ static void fill_elf##elf_type##_phdr(void *elf_addr, u32 phdr_offset,	\
 	}								\
 }
 
+static void copy_crash_info(void *dest, const char *src)
+{
+	memcpy_and_pad(dest, CRASHINFO_REASON_SIZE, src, strnlen(src, CRASHINFO_REASON_SIZE), 0);
+}
+
 #define FILL_ELF_SHDR(elf_type)						\
 static void fill_elf##elf_type##_shdr(void *elf_addr, u32 shdr_offset,	\
 			    u32 sh_offset, u16 nsegs,			\
@@ -240,8 +245,8 @@ static void fill_elf##elf_type##_shdr(void *elf_addr, u32 shdr_offset,	\
 	shdr->sh_offset = sh_offset;					\
 	shdr->sh_size = CRASHINFO_REASON_SIZE;				\
 	shdr->sh_name = 11;						\
-	strncpy((char *)(elf_addr + shdr->sh_offset),			\
-		crash_info ? crash_info : "N/A", shdr->sh_size);	\
+	copy_crash_info(elf_addr + shdr->sh_offset,			\
+			crash_info ? crash_info : "N/A");		\
 	sh_offset += shdr->sh_size;					\
 	shdr++;								\
 	/* string table section */					\
@@ -470,8 +475,7 @@ static int sscd_report(struct platform_device *pdev, struct sscd_segment *segs,
 	}
 
 	/* preserve crash info */
-	strncpy(sdev->crash_hdr.crashinfo, crash_info,
-		sizeof(sdev->crash_hdr.crashinfo));
+	copy_crash_info(sdev->crash_hdr.crashinfo, crash_info);
 
 	/* check if active reader exists */
 	if (!atomic_read(&sdev->opened)) {
@@ -526,7 +530,8 @@ static ssize_t crash_info_show(struct device *dev,
 {
 	struct sscd_device *sdev = dev_get_drvdata(dev);
 
-	return scnprintf(buf, PAGE_SIZE, "%s\n", sdev->crash_hdr.crashinfo);
+	return scnprintf(buf, PAGE_SIZE, "%.*s\n", CRASHINFO_REASON_SIZE,
+			 sdev->crash_hdr.crashinfo);
 }
 
 VISIBLE_IF_KUNIT ssize_t sdev_enabled_show(struct device *dev,

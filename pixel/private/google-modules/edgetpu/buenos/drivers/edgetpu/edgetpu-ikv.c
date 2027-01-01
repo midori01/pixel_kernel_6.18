@@ -702,7 +702,7 @@ int edgetpu_ikv_send_cmd(struct edgetpu_ikv *etikv, void *cmd, struct edgetpu_de
 	}
 
 	if (in_fence)
-		dma_fence_enable_sw_signaling(in_fence);
+		dma_fence_enable_signaling(in_fence);
 
 	ikv_resp = kzalloc(sizeof(*ikv_resp), GFP_KERNEL);
 	if (!ikv_resp) {

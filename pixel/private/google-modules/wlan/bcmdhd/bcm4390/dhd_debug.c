@@ -3947,7 +3947,7 @@ dhd_dbg_ring_write(int type, char *binary_data,
 	 * Do not print any contents to rings if interrupts are disabled
 	 * as ring lock is spin_lock_bh().
 	 */
-	if (in_irq() || irqs_disabled()) {
+	if (in_hardirq() || irqs_disabled()) {
 		return;
 	}
 #endif /* __linux__ */

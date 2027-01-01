@@ -219,20 +219,20 @@ static int set_rate(struct clk_hw *hw, unsigned long rate,
 	return send_mba_mail_set_rate(pf_state_clk, pf_state);
 }
 
-static long round_rate(struct clk_hw *hw, unsigned long rate,
-		       unsigned long *parent_rate)
+static int determine_rate(struct clk_hw *hw, struct clk_rate_request *req)
 {
 	struct pf_state_clk *pf_state_clk = to_pf_state_clk(hw);
 	long long freq;
 
-	freq = dvfs_helper_round_rate(pf_state_clk->dvfs_helper_info, rate);
+	freq = dvfs_helper_round_rate(pf_state_clk->dvfs_helper_info, req->rate);
 
 	if (freq <= 0) {
-		dev_err(pf_state_clk->dev, "Error while rounding rate: %lu", rate);
+		dev_err(pf_state_clk->dev, "Error while rounding rate: %lu", req->rate);
 		return freq;
 	}
 
-	return (long)freq;
+	req->rate = freq;
+	return 0;
 }
 
 static unsigned long recalc_rate(struct clk_hw *hw, unsigned long parent_rate)
@@ -245,7 +245,7 @@ static unsigned long recalc_rate(struct clk_hw *hw, unsigned long parent_rate)
 
 static const struct clk_ops pf_state_cpm_clk_ops = {
 	.set_rate = set_rate,
-	.round_rate = round_rate,
+	.determine_rate = determine_rate,
 	.recalc_rate = recalc_rate,
 };
 

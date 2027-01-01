@@ -345,7 +345,7 @@ static int google_wdt_platform_resume(struct google_wdt *wdt)
 	return 0;
 }
 
-static int google_wdt_platform_syscore_suspend(void)
+static int google_wdt_platform_syscore_suspend(void *data)
 {
 	struct google_wdt *wdt;
 
@@ -359,7 +359,7 @@ static int google_wdt_platform_syscore_suspend(void)
 	return 0;
 }
 
-static void google_wdt_platform_syscore_resume(void)
+static void google_wdt_platform_syscore_resume(void *data)
 {
 	struct google_wdt *wdt;
 
@@ -376,9 +376,13 @@ static void google_wdt_platform_add_list(struct google_wdt *wdt)
 	list_add_tail(&wdt->node, &google_wdt_list);
 }
 
-static struct syscore_ops google_wdt_platform_syscore_ops = {
+static const struct syscore_ops google_wdt_platform_syscore_ops = {
 	.suspend	= google_wdt_platform_syscore_suspend,
 	.resume		= google_wdt_platform_syscore_resume,
+};
+
+static struct syscore google_wdt_platform_syscore = {
+	.ops = &google_wdt_platform_syscore_ops,
 };
 
 static int google_wdt_pm_notifier(struct notifier_block *notifier,
@@ -567,14 +571,14 @@ static int google_wdt_platform_init(void)
 {
 	register_pm_notifier(&google_wdt_pm_nb);
 
-	register_syscore_ops(&google_wdt_platform_syscore_ops);
+	register_syscore(&google_wdt_platform_syscore);
 
 	return platform_driver_register(&google_wdt_driver);
 }
 
 static void google_wdt_platform_exit(void)
 {
-	unregister_syscore_ops(&google_wdt_platform_syscore_ops);
+	unregister_syscore(&google_wdt_platform_syscore);
 
 	unregister_pm_notifier(&google_wdt_pm_nb);
 

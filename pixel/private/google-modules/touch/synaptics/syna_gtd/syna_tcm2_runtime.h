@@ -584,35 +584,6 @@ static inline unsigned int syna_pal_str_len(const char *str)
 	return (unsigned int)strlen(str);
 }
 /**
- * @brief  Copy the C string pointed by source into the array pointed by destination.
- *
- * @param
- *    [ in] dest:      pointer to the destination C string
- *    [ in] dest_size: size of destination C string
- *    [out] src:       pointer to the source of C string to be copied
- *    [ in] src_size:  size of source C string
- *    [ in] num:       number of bytes to copy
- *
- * @return
- *    0 in case of success, a negative value otherwise.
- */
-static inline int syna_pal_str_cpy(char *dest, unsigned int dest_size,
-		const char *src, unsigned int src_size, unsigned int num)
-{
-	if (dest == NULL || src == NULL)
-		return -EINVAL;
-
-	if (num > dest_size || num > src_size) {
-		LOGE("Invalid size. src:%d, dest:%d, num:%d\n",
-			src_size, dest_size, num);
-		return -EINVAL;
-	}
-
-	strncpy(dest, src, num);
-
-	return 0;
-}
-/**
  * @brief  Compares up to num characters between two C strings.
  *
  * @param

@@ -383,19 +383,20 @@ static int gpu_pf_state_clk_set_rate(struct clk_hw *hw, unsigned long rate,
 	return ret;
 }
 
-static long gpu_pf_state_clk_round_rate(struct clk_hw *hw, unsigned long rate,
-					unsigned long *parent_rate)
+static int gpu_pf_state_clk_determine_rate(struct clk_hw *hw, struct clk_rate_request *req)
 {
 	struct gpu_pf_state_clk *gpu_pf_state = to_gpu_pf_state_clk(hw);
 	s64 freq;
 
-	freq = dvfs_helper_round_rate(gpu_pf_state->dvfs_helper_info, rate);
+	freq = dvfs_helper_round_rate(gpu_pf_state->dvfs_helper_info, req->rate);
 
 	if (freq <= 0) {
-		dev_err(gpu_pf_state->dev, "Error while rounding rate: %lu", rate);
+		dev_err(gpu_pf_state->dev, "Error while rounding rate: %lu", req->rate);
+		return freq;
 	}
 
-	return (long)freq;
+	req->rate = freq;
+	return 0;
 }
 
 static unsigned long gpu_pf_state_clk_recalc_rate(struct clk_hw *hw,
@@ -443,7 +444,7 @@ static unsigned long gpu_pf_state_clk_recalc_rate(struct clk_hw *hw,
 
 static const struct clk_ops gpu_pf_state_clk_ops = {
 	.set_rate = gpu_pf_state_clk_set_rate,
-	.round_rate = gpu_pf_state_clk_round_rate,
+	.determine_rate = gpu_pf_state_clk_determine_rate,
 	.recalc_rate = gpu_pf_state_clk_recalc_rate,
 };
 

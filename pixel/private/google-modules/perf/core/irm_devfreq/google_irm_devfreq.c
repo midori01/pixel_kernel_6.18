@@ -311,7 +311,7 @@ out:
 	return ret;
 }
 
-static int irm_devfreq_syscore_suspend(void)
+static int irm_devfreq_syscore_suspend(void *unused)
 {
 	struct irm_devfreq_data *data;
 
@@ -329,7 +329,7 @@ static int irm_devfreq_syscore_suspend(void)
 	return 0;
 }
 
-static void irm_devfreq_syscore_resume(void)
+static void irm_devfreq_syscore_resume(void *unused)
 {
 	struct irm_devfreq_data *data;
 	int ret;
@@ -346,9 +346,13 @@ static void irm_devfreq_syscore_resume(void)
 	}
 }
 
-static struct syscore_ops irm_devfreq_syscore_ops = {
+static const struct syscore_ops irm_devfreq_syscore_ops = {
 	.suspend = irm_devfreq_syscore_suspend,
 	.resume = irm_devfreq_syscore_resume,
+};
+
+static struct syscore irm_devfreq_syscore = {
+	.ops = &irm_devfreq_syscore_ops,
 };
 
 static void irm_devfreq_unregister_syscore_ops(void *res)
@@ -358,7 +362,7 @@ static void irm_devfreq_unregister_syscore_ops(void *res)
 	mutex_lock(&irm_devfreq_lock);
 	list_del(&data->node);
 	if (--irm_devfreq_syscore_users == 0)
-		unregister_syscore_ops(&irm_devfreq_syscore_ops);
+		unregister_syscore(&irm_devfreq_syscore);
 	mutex_unlock(&irm_devfreq_lock);
 }
 
@@ -386,7 +390,7 @@ static int irm_devfreq_probe(struct platform_device *pdev)
 	mutex_lock(&irm_devfreq_lock);
 	list_add(&data->node, &irm_devfreq_list);
 	if (irm_devfreq_syscore_users++ == 0)
-		register_syscore_ops(&irm_devfreq_syscore_ops);
+		register_syscore(&irm_devfreq_syscore);
 	mutex_unlock(&irm_devfreq_lock);
 
 	ret = devm_add_action_or_reset(dev, irm_devfreq_unregister_syscore_ops, data);

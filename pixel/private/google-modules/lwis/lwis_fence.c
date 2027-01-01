@@ -80,7 +80,7 @@ int lwis_dma_fence_signal_with_status(struct dma_fence *fence, int errno)
 {
 	if (errno != 0)
 		dma_fence_set_error(fence, errno);
-	return dma_fence_signal(fence);
+	return dma_fence_check_and_signal(fence) ? -EINVAL : 0;
 }
 
 static const char *lwis_fence_get_driver_name(struct dma_fence *fence)

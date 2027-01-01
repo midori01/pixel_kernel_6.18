@@ -267,7 +267,7 @@ ssize_t gvdu_decode_base64_buffer(struct device *dev, const char *source,
 	if (!buf)
 		return -ENOMEM;
 
-	len = base64_decode(source, count, buf);
+	len = base64_decode(source, count, buf, count % 4 == 0, BASE64_STD);
 	if (len < 0) {
 		kfree(buf);
 		return -EINVAL;

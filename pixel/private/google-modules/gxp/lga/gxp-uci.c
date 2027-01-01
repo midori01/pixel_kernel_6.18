@@ -1064,7 +1064,7 @@ int gxp_uci_send_cmd(struct gxp_client *client, u64 *cmd_seq, u32 flags, const u
 		return PTR_ERR(ikf);
 
 	if (ikf)
-		dma_fence_enable_sw_signaling(ikf);
+		dma_fence_enable_signaling(ikf);
 
 	/*
 	 * If there is an in-kernel fence which is not signaled yet, we should create a driver-

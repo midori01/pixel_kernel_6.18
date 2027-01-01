@@ -11,8 +11,6 @@
 
 #include "generic_source.h"
 
-DEFINE_CORESIGHT_DEVLIST(soc_source_devs, "soc_source");
-
 static int soc_source_enable(struct coresight_device *csdev,
 			     struct perf_event *event, enum cs_mode mode,
 			     struct coresight_path *path)
@@ -70,7 +68,7 @@ static int trace_platdev_probe(struct platform_device *pdev)
 	ret = of_property_read_string(dev->of_node, "trace-name", &name);
 	if (ret) {
 		dev_warn(dev, "Get trace name property failed: %d\n", ret);
-		desc.name = coresight_alloc_device_name(&soc_source_devs, dev);
+		desc.name = coresight_alloc_device_name("soc_source", dev);
 		if (!desc.name) {
 			dev_err(dev, "no memory for name\n");
 			return -ENOMEM;

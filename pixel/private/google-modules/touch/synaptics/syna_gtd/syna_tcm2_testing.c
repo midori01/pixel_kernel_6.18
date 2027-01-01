@@ -2261,66 +2261,66 @@ static int syna_selftest(void *private_data, struct gti_selftest_cmd *cmd)
 
 	syna_tcm_buf_init(&test_data);
 
-	strncpy(pt05_high_limit_name_restore, hw_if->pt05_high_limit_name,
+	strscpy(pt05_high_limit_name_restore, hw_if->pt05_high_limit_name,
 			sizeof(pt05_high_limit_name_restore));
-	strncpy(pt05_low_limit_name_restore, hw_if->pt05_low_limit_name,
+	strscpy(pt05_low_limit_name_restore, hw_if->pt05_low_limit_name,
 			sizeof(pt05_low_limit_name_restore));
-	strncpy(pt05_gap_x_limit_name_restore, hw_if->pt05_gap_x_limit_name,
+	strscpy(pt05_gap_x_limit_name_restore, hw_if->pt05_gap_x_limit_name,
 			sizeof(pt05_gap_x_limit_name_restore));
-	strncpy(pt05_gap_y_limit_name_restore, hw_if->pt05_gap_y_limit_name,
+	strscpy(pt05_gap_y_limit_name_restore, hw_if->pt05_gap_y_limit_name,
 			sizeof(pt05_gap_y_limit_name_restore));
-	strncpy(pt12_high_limit_name_restore, hw_if->pt12_high_limit_name,
+	strscpy(pt12_high_limit_name_restore, hw_if->pt12_high_limit_name,
 			sizeof(pt12_high_limit_name_restore));
-	strncpy(pt12_low_limit_name_restore, hw_if->pt12_low_limit_name,
+	strscpy(pt12_low_limit_name_restore, hw_if->pt12_low_limit_name,
 			sizeof(pt12_low_limit_name_restore));
 
 	if (cmd->is_ical) {
 		/* Parse ical specific test limit. */
-		strncpy(temp_limit_name, hw_if->pt05_high_limit_name, sizeof(temp_limit_name));
+		strscpy(temp_limit_name, hw_if->pt05_high_limit_name, sizeof(temp_limit_name));
 		strcat(temp_limit_name, "_ical");
 		prop = of_find_property(np, temp_limit_name, NULL);
 		if (prop) {
-			strncpy(hw_if->pt05_high_limit_name, temp_limit_name,
+			strscpy(hw_if->pt05_high_limit_name, temp_limit_name,
 					sizeof(hw_if->pt05_high_limit_name));
 		}
 
-		strncpy(temp_limit_name, hw_if->pt05_low_limit_name, sizeof(temp_limit_name));
+		strscpy(temp_limit_name, hw_if->pt05_low_limit_name, sizeof(temp_limit_name));
 		strcat(temp_limit_name, "_ical");
 		prop = of_find_property(np, temp_limit_name, NULL);
 		if (prop) {
-			strncpy(hw_if->pt05_low_limit_name, temp_limit_name,
+			strscpy(hw_if->pt05_low_limit_name, temp_limit_name,
 					sizeof(hw_if->pt05_low_limit_name));
 		}
 
-		strncpy(temp_limit_name, hw_if->pt05_gap_x_limit_name, sizeof(temp_limit_name));
+		strscpy(temp_limit_name, hw_if->pt05_gap_x_limit_name, sizeof(temp_limit_name));
 		strcat(temp_limit_name, "_ical");
 		prop = of_find_property(np, temp_limit_name, NULL);
 		if (prop) {
-			strncpy(hw_if->pt05_gap_x_limit_name, temp_limit_name,
+			strscpy(hw_if->pt05_gap_x_limit_name, temp_limit_name,
 					sizeof(hw_if->pt05_gap_x_limit_name));
 		}
 
-		strncpy(temp_limit_name, hw_if->pt05_gap_y_limit_name, sizeof(temp_limit_name));
+		strscpy(temp_limit_name, hw_if->pt05_gap_y_limit_name, sizeof(temp_limit_name));
 		strcat(temp_limit_name, "_ical");
 		prop = of_find_property(np, temp_limit_name, NULL);
 		if (prop) {
-			strncpy(hw_if->pt05_gap_y_limit_name, temp_limit_name,
+			strscpy(hw_if->pt05_gap_y_limit_name, temp_limit_name,
 					sizeof(hw_if->pt05_gap_y_limit_name));
 		}
 
-		strncpy(temp_limit_name, hw_if->pt12_high_limit_name, sizeof(temp_limit_name));
+		strscpy(temp_limit_name, hw_if->pt12_high_limit_name, sizeof(temp_limit_name));
 		strcat(temp_limit_name, "_ical");
 		prop = of_find_property(np, temp_limit_name, NULL);
 		if (prop) {
-			strncpy(hw_if->pt12_high_limit_name, temp_limit_name,
+			strscpy(hw_if->pt12_high_limit_name, temp_limit_name,
 					sizeof(hw_if->pt12_high_limit_name));
 		}
 
-		strncpy(temp_limit_name, hw_if->pt12_low_limit_name, sizeof(temp_limit_name));
+		strscpy(temp_limit_name, hw_if->pt12_low_limit_name, sizeof(temp_limit_name));
 		strcat(temp_limit_name, "_ical");
 		prop = of_find_property(np, temp_limit_name, NULL);
 		if (prop) {
-			strncpy(hw_if->pt12_low_limit_name, temp_limit_name,
+			strscpy(hw_if->pt12_low_limit_name, temp_limit_name,
 					sizeof(hw_if->pt12_low_limit_name));
 		}
 	}
@@ -2337,17 +2337,17 @@ static int syna_selftest(void *private_data, struct gti_selftest_cmd *cmd)
 	retval = 0;
 
 	/* Restore the test limit. */
-	strncpy(hw_if->pt05_high_limit_name, pt05_high_limit_name_restore,
+	strscpy(hw_if->pt05_high_limit_name, pt05_high_limit_name_restore,
 			sizeof(hw_if->pt05_high_limit_name));
-	strncpy(hw_if->pt05_low_limit_name, pt05_low_limit_name_restore,
+	strscpy(hw_if->pt05_low_limit_name, pt05_low_limit_name_restore,
 			sizeof(hw_if->pt05_low_limit_name));
-	strncpy(hw_if->pt05_gap_x_limit_name, pt05_gap_x_limit_name_restore,
+	strscpy(hw_if->pt05_gap_x_limit_name, pt05_gap_x_limit_name_restore,
 			sizeof(hw_if->pt05_gap_x_limit_name));
-	strncpy(hw_if->pt05_gap_y_limit_name, pt05_gap_y_limit_name_restore,
+	strscpy(hw_if->pt05_gap_y_limit_name, pt05_gap_y_limit_name_restore,
 			sizeof(hw_if->pt05_gap_y_limit_name));
-	strncpy(hw_if->pt12_high_limit_name, pt12_high_limit_name_restore,
+	strscpy(hw_if->pt12_high_limit_name, pt12_high_limit_name_restore,
 			sizeof(hw_if->pt12_high_limit_name));
-	strncpy(hw_if->pt12_low_limit_name, pt12_low_limit_name_restore,
+	strscpy(hw_if->pt12_low_limit_name, pt12_low_limit_name_restore,
 			sizeof(hw_if->pt12_low_limit_name));
 
 	syna_tcm_buf_release(&test_data);

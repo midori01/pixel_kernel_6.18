@@ -2367,7 +2367,7 @@ static void panel_bridge_atomic_enable_internal(struct drm_bridge *bridge)
 }
 
 static void panel_bridge_atomic_disable(struct drm_bridge *bridge,
-					__always_unused struct drm_atomic_state *state)
+					__always_unused struct drm_atomic_commit *state)
 {
 	struct goog_touch_interface *gti = bridge->driver_private;
 
@@ -2460,7 +2460,7 @@ static void panel_bridge_mode_set(struct drm_bridge *bridge,
 }
 
 static void panel_bridge_atomic_enable(struct drm_bridge *bridge,
-				       __always_unused struct drm_atomic_state *state)
+				       __always_unused struct drm_atomic_commit *state)
 {
 	struct goog_touch_interface *gti = bridge->driver_private;
 	struct drm_connector *connector;
@@ -2515,7 +2515,7 @@ static const struct drm_bridge_funcs panel_bridge_funcs = {
 #endif
 	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
-	.atomic_reset = drm_atomic_helper_bridge_reset,
+	.atomic_create_state = drm_atomic_helper_bridge_create_state,
 	.atomic_check = panel_bridge_atomic_check,
 };
 
@@ -2713,6 +2713,7 @@ int goog_get_panel_id(struct device_node *node)
 		if (IS_ERR_OR_NULL(panel))
 			continue;
 
+		drm_panel_put(panel);
 		id = panelmap.args[0];
 		break;
 	}
@@ -2744,7 +2745,7 @@ int goog_get_config_name(struct device_node *node, int id, char *name, size_t si
 
 	err = of_property_read_string_index(node, "goog,config_names", id, &config_name);
 	if (err == 0) {
-		strncpy(name, config_name, size);
+		strscpy_pad(name, config_name, size);
 		pr_info("%s: found config name: %s\n", __func__, name);
 	} else {
 		pr_warn("%s: Fail to find config name!\n", __func__);
@@ -2760,7 +2761,7 @@ int goog_get_test_limits_name(struct device_node *node, int id, char *name, size
 
 	err = of_property_read_string_index(node, "goog,test_limits_names", id, &limits_name);
 	if (err == 0) {
-		strncpy(name, limits_name, size);
+		strscpy_pad(name, limits_name, size);
 		pr_info("%s: found test limits name: %s\n", __func__, name);
 	} else {
 		pr_warn("%s: Fail to find test limits name!\n", __func__);

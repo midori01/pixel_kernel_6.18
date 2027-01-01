@@ -7,6 +7,7 @@
 #define LOG_MODULE_NAME "debugfs"
 
 #include <linux/debugfs.h>
+#include <linux/hex.h>
 #include <linux/netdevice.h>
 #include <linux/uaccess.h>
 #include <linux/etherdevice.h>

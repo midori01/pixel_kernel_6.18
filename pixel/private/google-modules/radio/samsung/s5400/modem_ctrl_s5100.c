@@ -136,7 +136,7 @@ static void print_mc_state(struct modem_ctl *mc)
 
 	int cp_wakeup;
 
-	if (IS_ENABLED(CONFIG_SOC_LGA) && in_irq())
+	if (IS_ENABLED(CONFIG_SOC_LGA) && in_hardirq())
 		cp_wakeup = -1;
 	else
 		cp_wakeup = mif_gpio_get_value(&mc->cp_gpio[CP_GPIO_AP2CP_WAKEUP], false);
@@ -2308,7 +2308,7 @@ static int s5100_force_crash_exit_ext_reason(const char *buf)
 	struct link_device *ld = get_current_link(g_mc->bootd);
 
 	if (strlen(buf) > 0)
-		strncpy(ld->crash_reason.string, buf, CP_CRASH_INFO_SIZE);
+		strscpy_pad(ld->crash_reason.string, buf);
 
 	return s5100_force_crash_exit_ext(CRASH_REASON_MIF_FORCED);
 }

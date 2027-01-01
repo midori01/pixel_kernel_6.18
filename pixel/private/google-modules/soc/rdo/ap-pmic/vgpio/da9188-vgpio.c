@@ -110,7 +110,7 @@ static int da9188_vgpio_probe(struct platform_device *pdev)
 	priv->vgc = da9188_vgpio_chip;
 	priv->vgc.label = pdev->name;
 	priv->vgc.parent = dev;
-	priv->vgc.fwnode = of_node_to_fwnode(dev->of_node);
+	priv->vgc.fwnode = of_fwnode_handle(dev->of_node);
 
 	ret = devm_gpiochip_add_data(dev, &priv->vgc, priv);
 	if (ret < 0) {
