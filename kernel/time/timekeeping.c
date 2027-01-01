@@ -1253,6 +1253,7 @@ static inline u64 tk_clock_read_snapshot(const struct tk_read_base *tkr,
 void ktime_get_snapshot_id(clockid_t clock_id, struct system_time_snapshot *systime_snapshot)
 {
 	ktime_t base_raw, base_sys, offs_sys, *offs, offs_zero = 0;
+	ktime_t offs_boot;
 	u64 nsec_raw, nsec_sys, now;
 	struct timekeeper *tk;
 	struct tk_data *tkd;
@@ -1312,6 +1313,7 @@ void ktime_get_snapshot_id(clockid_t clock_id, struct system_time_snapshot *syst
 
 		base_sys = tk->tkr_mono.base;
 		offs_sys = *offs;
+		offs_boot = tk->offs_boot;
 		base_raw = tk->tkr_raw.base;
 
 		nsec_sys = timekeeping_cycles_to_ns(&tk->tkr_mono, now);
@@ -1321,6 +1323,7 @@ void ktime_get_snapshot_id(clockid_t clock_id, struct system_time_snapshot *syst
 	systime_snapshot->cycles = now;
 	systime_snapshot->systime = ktime_add_ns(base_sys, offs_sys + nsec_sys);
 	systime_snapshot->monoraw = ktime_add_ns(base_raw, nsec_raw);
+	systime_snapshot->boot = tkd == &tk_core ? ktime_add_ns(base_sys, offs_boot + nsec_sys) : 0;
 
 	/*
 	 * Special case for PTP. Just transfer the raw time into sys,

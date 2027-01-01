@@ -291,6 +291,7 @@ static inline bool __must_check ktime_get_aux_ts64(clockid_t id, struct timespec
  * @clock_was_set_seq:	The sequence number of clock-was-set events
  * @cs_was_changed_seq:	The sequence number of clocksource change events
  * @valid:		True if the snapshot is valid
+ * @boot:		Boot time for system clocks, zero for AUX clocks
  *
  * @monoraw is CLOCK_MONOTONIC_RAW for system time CLOCK ids. For CLOCK_AUX$N
  * clock ids it's the monotonic raw time related to the AUX clock, which is
@@ -306,6 +307,7 @@ struct system_time_snapshot {
 	u32			clock_was_set_seq;
 	u8			cs_was_changed_seq;
 	u8			valid;
+	ktime_t			boot;
 };
 
 /**
