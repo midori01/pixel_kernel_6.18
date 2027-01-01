@@ -2,10 +2,14 @@
 
 // Copyright (C) 2025 Google LLC.
 
+#[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+use crate::thread::{LooperFlag, LooperFlags, Thread};
 use crate::transaction::Transaction;
 
 use core::ptr;
 
+#[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+use kernel::bindings::rust_binder_thread;
 use kernel::bindings::{rust_binder_transaction, task_struct};
 use kernel::error::Result;
 use kernel::ffi::{c_int, c_uint, c_ulong};
@@ -24,6 +28,13 @@ declare_trace! {
     unsafe fn binder_transaction_fd_recv(t_debug_id: c_int, fd: c_int, offset: usize);
     unsafe fn binder_command(cmd: u32);
     unsafe fn binder_return(ret: u32);
+}
+
+#[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+declare_trace! {
+    unsafe fn android_vh_rust_binder_set_priority(tr: rust_binder_transaction, t: *mut task_struct);
+    unsafe fn android_vh_rust_binder_restore_priority(task: *mut task_struct);
+    unsafe fn android_vh_rust_binder_looper_entry(t: rust_binder_thread, looper_flags: u32);
 }
 
 #[inline]
@@ -59,6 +70,29 @@ pub(crate) fn trace_read_done(ret: Result) {
 pub(crate) fn trace_write_done(ret: Result) {
     // SAFETY: Always safe to call.
     unsafe { binder_write_done(to_errno(ret)) }
+}
+
+#[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+#[inline]
+pub(crate) fn vh_set_priority(t: &Transaction, task: &Task) {
+    // SAFETY: The pointers to `t` and `task` are valid.
+    unsafe { android_vh_rust_binder_set_priority(raw_transaction(t), task.as_ptr()) }
+}
+
+#[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+#[inline]
+pub(crate) fn vh_restore_priority(task: &Task) {
+    // SAFETY: The pointer to `task` is valid.
+    unsafe { android_vh_rust_binder_restore_priority(task.as_ptr()) }
+}
+
+#[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+#[inline]
+pub(crate) fn vh_looper_entry(t: &Thread, looper_flags: LooperFlags) {
+    let flags = looper_flags & (LooperFlag::Registered | LooperFlag::Entered | LooperFlag::Exited);
+
+    // SAFETY: The thread remains alive for the duration of the hook.
+    unsafe { android_vh_rust_binder_looper_entry(ptr::from_ref(t).cast_mut().cast(), flags.into()) }
 }
 
 #[inline]

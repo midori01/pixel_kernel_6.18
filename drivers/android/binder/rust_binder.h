@@ -8,6 +8,7 @@
 
 #include <uapi/linux/android/binder.h>
 #include <uapi/linux/android/binderfs.h>
+#include <linux/compiler.h>
 
 /*
  * These symbols are exposed by `rust_binderfs.c` and exist here so that Rust
@@ -26,6 +27,7 @@ void rust_binderfs_remove_file(struct dentry *dentry);
  */
 
 typedef void *rust_binder_transaction;
+typedef void *rust_binder_thread;
 typedef void *rust_binder_process;
 typedef void *rust_binder_node;
 
@@ -43,6 +45,11 @@ struct rb_transaction_layout {
 	size_t target_node;
 };
 
+struct rb_thread_layout {
+	size_t arc_offset;
+	size_t task;
+};
+
 struct rb_node_layout {
 	size_t arc_offset;
 	size_t debug_id;
@@ -51,6 +58,7 @@ struct rb_node_layout {
 
 struct rust_binder_layout {
 	struct rb_transaction_layout t;
+	struct rb_thread_layout th;
 	struct rb_process_layout p;
 	struct rb_node_layout n;
 };
@@ -82,11 +90,25 @@ static inline rust_binder_node rust_binder_transaction_target_node(rust_binder_t
 	return p;
 }
 
+static inline rust_binder_thread rust_binder_transaction_from_thread(rust_binder_transaction t)
+{
+	void *p = *(void **) (t + RUST_BINDER_LAYOUT.t.from_thread);
+
+	return p + RUST_BINDER_LAYOUT.th.arc_offset;
+}
+
 static inline rust_binder_process rust_binder_transaction_to_proc(rust_binder_transaction t)
 {
 	void *p = *(void **) (t + RUST_BINDER_LAYOUT.t.to_proc);
 
 	return p + RUST_BINDER_LAYOUT.p.arc_offset;
+}
+
+static inline struct task_struct *rust_binder_thread_task(rust_binder_thread t)
+{
+	struct task_struct **task = (struct task_struct **) (t + RUST_BINDER_LAYOUT.th.task);
+
+	return READ_ONCE(*task);
 }
 
 static inline struct task_struct *rust_binder_process_task(rust_binder_process t)
@@ -103,5 +125,9 @@ static inline binder_uintptr_t rust_binder_node_ptr(rust_binder_node t)
 {
 	return *(binder_uintptr_t *) (t + RUST_BINDER_LAYOUT.n.ptr);
 }
+
+#define RB_LOOPER_REGISTERED 0x01
+#define RB_LOOPER_ENTERED 0x02
+#define RB_LOOPER_EXITED 0x04
 
 #endif

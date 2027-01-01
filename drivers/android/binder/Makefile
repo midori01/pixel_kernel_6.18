@@ -6,3 +6,4 @@ rust_binder-y := \
 	rust_binder_main.o	\
 	rust_binderfs.o		\
 	rust_binder_events.o
+rust_binder-$(CONFIG_ANDROID_VENDOR_HOOKS) += rust_binder_hooks.o

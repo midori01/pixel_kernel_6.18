@@ -35,7 +35,7 @@ use crate::{
     u64_align, BinderReturnWriter, DArc, DLArc, DTRWrap, DeliverCode, DeliverToRead,
 };
 
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 
 fn is_aligned(value: usize, to: usize) -> bool {
     value % to == 0
@@ -438,6 +438,11 @@ pub(crate) struct ThreadPrioState {
     pub(crate) next: BinderPriority,
 }
 
+pub(crate) const THREAD_LAYOUT: bindings::rb_thread_layout = bindings::rb_thread_layout {
+    arc_offset: Arc::<Thread>::DATA_OFFSET,
+    task: offset_of!(Thread, task),
+};
+
 /// This represents a thread that's used with binder.
 #[pin_data]
 pub(crate) struct Thread {
@@ -790,9 +795,13 @@ impl Thread {
 
     pub(crate) fn set_priority(&self, desired: &BinderPriority, _t: &Transaction) {
         self.do_set_priority(desired, true);
+        #[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+        crate::trace::vh_set_priority(_t, &self.task);
     }
 
     pub(crate) fn restore_priority(&self, desired: &BinderPriority) {
+        #[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+        crate::trace::vh_restore_priority(&self.task);
         self.do_set_priority(desired, false);
     }
 
@@ -1641,12 +1650,17 @@ impl Thread {
                 BC_REQUEST_DEATH_NOTIFICATION => self.process.request_death(&mut reader, self)?,
                 BC_CLEAR_DEATH_NOTIFICATION => self.process.clear_death(&mut reader, self)?,
                 BC_DEAD_BINDER_DONE => self.process.dead_binder_done(reader.read()?, self),
-                BC_REGISTER_LOOPER => {
-                    let valid = self.process.register_thread();
-                    self.inner.lock().looper_register(valid);
+                BC_REGISTER_LOOPER | BC_ENTER_LOOPER | BC_EXIT_LOOPER => {
+                    let valid = cmd == BC_REGISTER_LOOPER && self.process.register_thread();
+                    let mut inner = self.inner.lock();
+                    match cmd {
+                        BC_REGISTER_LOOPER => inner.looper_register(valid),
+                        BC_ENTER_LOOPER => inner.looper_enter(),
+                        _ => inner.looper_exit(),
+                    }
+                    #[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+                    crate::trace::vh_looper_entry(self, inner.looper_flags);
                 }
-                BC_ENTER_LOOPER => self.inner.lock().looper_enter(),
-                BC_EXIT_LOOPER => self.inner.lock().looper_exit(),
                 BC_REQUEST_FREEZE_NOTIFICATION => self.process.request_freeze_notif(&mut reader)?,
                 BC_CLEAR_FREEZE_NOTIFICATION => self.process.clear_freeze_notif(&mut reader)?,
                 BC_FREEZE_NOTIFICATION_DONE => self.process.freeze_notif_done(&mut reader)?,
@@ -1804,7 +1818,13 @@ impl Thread {
     }
 
     pub(crate) fn release(self: &Arc<Self>) {
-        self.inner.lock().is_dead = true;
+        {
+            let mut inner = self.inner.lock();
+            inner.is_dead = true;
+            inner.looper_exit();
+            #[cfg(CONFIG_ANDROID_VENDOR_HOOKS)]
+            crate::trace::vh_looper_entry(self, inner.looper_flags);
+        }
 
         self.unwind_transaction_stack();
 
