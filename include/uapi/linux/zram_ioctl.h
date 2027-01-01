@@ -6,6 +6,8 @@
 #include <linux/types.h>
 #include <linux/ioctl.h>
 
+#define ZRAM_ANDROID_IOC_VERSION 1
+
 struct zram_android_ioc_data_process_writeback {
 	__aligned_u64	pidfd;
 	__u64		written_bytes;
@@ -17,8 +19,34 @@ struct zram_android_ioc_data {
 	} data;
 };
 
+struct zram_android_ioc_process_range_writeback {
+	__aligned_u64	pidfd;
+	__u64		start_addr;
+	__u64		size;
+	__u64		next_addr;
+	__u64		written_bytes;
+};
+
+struct zram_android_ioc_process_prefetch {
+	__aligned_u64	pidfd;
+	__u32		flags;
+	__u32		size;
+	__u64		read_bytes;
+};
+
+#define ZRAM_ANDROID_IOC_PROCESS_PREFETCH_SIZE_VER0	8
+#define ZRAM_ANDROID_IOC_PROCESS_PREFETCH_SIZE_VER1	24
+
 #define ZRAM_ANDROID_IOC_MAGIC 0xBB
 #define ZRAM_ANDROID_IOC_PROCESS_WRITEBACK \
 	_IOWR(ZRAM_ANDROID_IOC_MAGIC, 1, struct zram_android_ioc_data)
+
+#define ZRAM_ANDROID_IOC_PROCESS_RANGE_WRITEBACK \
+	_IOWR(ZRAM_ANDROID_IOC_MAGIC, 2, struct zram_android_ioc_process_range_writeback)
+
+#define ZRAM_ANDROID_IOC_PROCESS_PREFETCH \
+	_IOWR(ZRAM_ANDROID_IOC_MAGIC, 3, struct zram_android_ioc_process_prefetch)
+
+#define ZRAM_ANDROID_IOC_GET_VERSION _IO(ZRAM_ANDROID_IOC_MAGIC, 4)
 
 #endif /* _UAPI_LINUX_ZRAM_IOCTL_H */
