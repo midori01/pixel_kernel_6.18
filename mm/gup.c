@@ -21,6 +21,7 @@
 #include <linux/folio_batch.h>
 #include <linux/sched/mm.h>
 #include <linux/shmem_fs.h>
+#include <trace/hooks/mm.h>
 
 #include <asm/mmu_context.h>
 #include <asm/tlbflush.h>
@@ -470,6 +471,14 @@ void unpin_folios(struct folio **folios, unsigned long nfolios)
 	}
 }
 EXPORT_SYMBOL_GPL(unpin_folios);
+
+#ifdef CONFIG_MIGRATION
+void _trace_android_vh_mm_customize_longterm_pinnable(struct folio *folio,
+		bool *is_longterm_pinnable)
+{
+	trace_android_vh_mm_customize_longterm_pinnable(folio, is_longterm_pinnable);
+}
+#endif
 
 /*
  * Set the MMF_HAS_PINNED if not set yet; after set it'll be there for the mm's
@@ -2500,6 +2509,10 @@ static long __gup_longterm_locked(struct mm_struct *mm,
 		rc = check_and_migrate_movable_pages(nr_pinned_pages, pages);
 	} while (rc == -EAGAIN);
 	memalloc_pin_restore(flags);
+
+	if (rc)
+		trace_android_rvh_gup_longterm_locked(rc, nr_pinned_pages, start, nr_pages, pages);
+
 	return rc ? rc : nr_pinned_pages;
 }
 

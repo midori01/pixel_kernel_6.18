@@ -172,6 +172,15 @@ DECLARE_HOOK(android_vh_ra_alloc_retry,
 DECLARE_HOOK(android_vh_do_sync_mmap_readahead,
 	TP_PROTO(struct vm_fault *vmf, bool *skip),
 	TP_ARGS(vmf, skip));
+
+DECLARE_HOOK(android_vh_mm_customize_longterm_pinnable,
+	TP_PROTO(struct folio *folio, bool *is_longterm_pinnable),
+	TP_ARGS(folio, is_longterm_pinnable));
+DECLARE_RESTRICTED_HOOK(android_rvh_gup_longterm_locked,
+	TP_PROTO(long rc, long nr_pinned_pages,
+		unsigned long start, unsigned long nr_pages,
+		struct page **pages),
+	TP_ARGS(rc, nr_pinned_pages, start, nr_pages, pages), 5);
 #endif /* _TRACE_HOOK_MM_H */
 /* This part must be outside protection */
 #include <trace/define_trace.h>
