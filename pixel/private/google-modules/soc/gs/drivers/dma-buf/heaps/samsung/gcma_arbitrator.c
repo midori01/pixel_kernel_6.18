@@ -28,6 +28,7 @@ static void gcma_region_release(struct kref *kref)
 
 	/* kref_put_mutex guarantees that gcma_region_list_lock is held here */
 	list_del(&region->list);
+	gcma_arbitrator_sysfs_exit_region(region);
 	mutex_unlock(&gcma_region_list_lock);
 
 	gen_pool_destroy(region->pool);
@@ -63,6 +64,7 @@ static struct gcma_region *gcma_get_or_create_region(struct device_node *rmem_np
 
 	region = kzalloc(sizeof(*region), GFP_KERNEL);
 	if (!region) {
+		of_node_put(rmem_np);
 		mutex_unlock(&gcma_region_list_lock);
 		return ERR_PTR(-ENOMEM);
 	}
@@ -94,12 +96,17 @@ static struct gcma_region *gcma_get_or_create_region(struct device_node *rmem_np
 	if (ret)
 		goto out_destroy_pool;
 
+	ret = register_gcma_area(rmem->name, rmem->base, rmem->size);
+	if (ret)
+		goto out_sysfs;
+
 	list_add(&region->list, &gcma_region_list);
-	register_gcma_area(rmem->name, rmem->base, rmem->size);
 
 	mutex_unlock(&gcma_region_list_lock);
 	return region;
 
+out_sysfs:
+	gcma_arbitrator_sysfs_exit_region(region);
 out_destroy_pool:
 	gen_pool_destroy(region->pool);
 out_free_region:

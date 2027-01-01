@@ -63,6 +63,11 @@ static unsigned long min_gcma_dmabuf_bytes = 512 * SZ_1K;
 module_param_cb(min_gcma_dmabuf_kb, &min_gcma_dmabuf_kb_ops, &min_gcma_dmabuf_bytes, 0644);
 MODULE_PARM_DESC(min_gcma_dmabuf_kb, "Minimum size in KB to attempt GCMA allocation");
 
+unsigned long dma_heap_gcma_inuse_pages(void)
+{
+	return atomic64_read(&inuse_pages);
+}
+
 static void free_gcma_heap_page(struct gcma_heap *gcma_heap, struct page *page)
 {
 	if (unlikely(!page))
@@ -70,7 +75,6 @@ static void free_gcma_heap_page(struct gcma_heap *gcma_heap, struct page *page)
 
 	if (page_is_gcma(page)) {
 		gcma_free(gcma_heap, page);
-		dec_gcma_heap_stat(gcma_heap, USAGE, gcma_get_size(page));
 	} else {
 		unsigned int order = compound_order(page);
 

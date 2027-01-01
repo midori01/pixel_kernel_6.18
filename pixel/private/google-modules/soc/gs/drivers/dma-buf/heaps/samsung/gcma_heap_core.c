@@ -106,11 +106,6 @@ static const struct kernel_param_ops gcma_skip_heaps_ops = {
 module_param_cb(gcma_skip_heaps, &gcma_skip_heaps_ops, NULL, 0444);
 MODULE_PARM_DESC(gcma_skip_heaps, "Comma-separated list of heap names to skip probing (max 5)");
 
-unsigned long dma_heap_gcma_inuse_pages(void)
-{
-	return atomic64_read(&inuse_pages);
-}
-
 struct page *gcma_alloc(struct gcma_heap *gcma_heap, unsigned long size)
 {
 	phys_addr_t paddr;
@@ -140,6 +135,7 @@ void gcma_free(struct gcma_heap *gcma_heap, struct page *page)
 	unsigned long size, pfn;
 
 	size = gcma_get_size(page);
+	dec_gcma_heap_stat(gcma_heap, USAGE, size);
 	pfn = page_to_pfn(page);
 	gcma_free_range(pfn, pfn + (size >> PAGE_SHIFT) - 1);
 	gcma_arbitrator_free(gcma_heap->arb, page_to_phys(page), size);
@@ -214,13 +210,12 @@ free_export:
 	if (ops->buffer_unprotect ? !ops->buffer_unprotect(buffer) : 1)
 		for_each_sgtable_sg(&buffer->sg_table, sg, heap_pages.count)
 			ops->free(samsung_dma_heap, sg_page(sg));
+	samsung_dma_buffer_free(buffer);
 free_buffer:
 	list_for_each_entry_safe(page, tmp_page, &heap_pages.pages_list, lru) {
 		list_del(&page->lru);
 		ops->free(samsung_dma_heap, page);
 	}
-
-	samsung_dma_buffer_free(buffer);
 out:
 	pr_err("failed to allocate from %s heap, size %lu ret %d",
 		      samsung_dma_heap->name, len, ret);
@@ -342,12 +337,12 @@ static int gcma_heap_probe(struct platform_device *pdev)
 
 	ret = samsung_heap_add(&pdev->dev, gcma_heap, gcma_heap_release,
 			       &gcma_heap_ops);
-	if (ret == -ENODEV)
-		return 0;
+	if (ret)
+		return ret == -ENODEV ? 0 : ret;
 
 	register_heap_sysfs(gcma_heap, pdev->name);
 
-	return ret;
+	return 0;
 }
 
 static const struct of_device_id gcma_heap_of_match[] = {

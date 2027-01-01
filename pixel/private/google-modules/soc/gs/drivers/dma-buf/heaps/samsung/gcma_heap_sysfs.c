@@ -204,7 +204,7 @@ ATTRIBUTE_GROUPS(gcma_heap);
 
 static void gcma_heap_kobj_release(struct kobject *obj)
 {
-	/* Never released the static objects */
+	kfree(to_gcma_heap_stat(obj));
 }
 
 static struct kobj_type gcma_heap_ktype = {
@@ -228,17 +228,17 @@ int register_heap_sysfs(struct gcma_heap *heap, const char *name)
 	}
 
 	spin_lock_init(&stat->lock);
+	stat->heap = heap;
+	strscpy(stat->name, name);
 
 	ret = kobject_init_and_add(&stat->kobj, &gcma_heap_ktype,
-		  gcma_heap_kobj, name);
+				   gcma_heap_kobj, "%s", name);
 	if (ret) {
 		pr_err("register gcma pdev= %s sysfs fail", name);
 		kobject_put(&stat->kobj);
 		goto out;
 	}
 	heap->stat = stat;
-	stat->heap = heap;
-	strncpy(stat->name, name, sizeof(stat->name));
 out:
 	return ret;
 }
