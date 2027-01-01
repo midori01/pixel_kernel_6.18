@@ -197,7 +197,7 @@ static int cs35l43_delta_select_get(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component;
 	struct cs35l43_private *cs35l43;
 
-	component = snd_soc_kcontrol_component(kcontrol);
+	component = snd_kcontrol_chip(kcontrol);
 	cs35l43 = snd_soc_component_get_drvdata(component);
 
 	ucontrol->value.integer.value[0] = cs35l43->delta_applied;
@@ -241,7 +241,7 @@ static int cs35l43_delta_select_put(struct snd_kcontrol *kcontrol,
 			   struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component =
-				 snd_soc_kcontrol_component(kcontrol);
+				 snd_kcontrol_chip(kcontrol);
 	struct cs35l43_private *cs35l43 =
 				 snd_soc_component_get_drvdata(component);
 
@@ -261,7 +261,7 @@ static int cs35l43_ultrasonic_mode_get(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component;
 	struct cs35l43_private *cs35l43;
 
-	component = snd_soc_dapm_kcontrol_component(kcontrol);
+	component = snd_soc_dapm_kcontrol_to_component(kcontrol);
 	cs35l43 = snd_soc_component_get_drvdata(component);
 
 	ucontrol->value.integer.value[0] = cs35l43->ultrasonic_mode;
@@ -276,7 +276,7 @@ static int cs35l43_ultrasonic_mode_put(struct snd_kcontrol *kcontrol,
 	struct cs35l43_private *cs35l43;
 	unsigned int mon_rates, rx_rates, tx_rates, high_rate_enable;
 
-	component = snd_soc_dapm_kcontrol_component(kcontrol);
+	component = snd_soc_dapm_kcontrol_to_component(kcontrol);
 	cs35l43 = snd_soc_component_get_drvdata(component);
 
 	cs35l43->ultrasonic_mode = ucontrol->value.integer.value[0];
@@ -394,7 +394,7 @@ static int cs35l43_reinit_put(struct snd_kcontrol *kcontrol,
 	struct cs35l43_private *cs35l43;
 	int ret = 0;
 
-	component = snd_soc_kcontrol_component(kcontrol);
+	component = snd_kcontrol_chip(kcontrol);
 	cs35l43 = snd_soc_component_get_drvdata(component);
 
 	if (ucontrol->value.integer.value[0]) {
@@ -419,7 +419,7 @@ static int cs35l43_bp_current_limit_get(struct snd_kcontrol *kcontrol,
 	int value = 0;
 	int ret = 0;
 
-	component = snd_soc_kcontrol_component(kcontrol);
+	component = snd_kcontrol_chip(kcontrol);
 	cs35l43 = snd_soc_component_get_drvdata(component);
 	soc_enum = (struct soc_enum *)kcontrol->private_value;
 
@@ -438,7 +438,7 @@ static int cs35l43_bp_current_limit_put(struct snd_kcontrol *kcontrol,
 	struct soc_enum *soc_enum;
 	int ret = 0;
 
-	component = snd_soc_kcontrol_component(kcontrol);
+	component = snd_kcontrol_chip(kcontrol);
 	cs35l43 = snd_soc_component_get_drvdata(component);
 	soc_enum = (struct soc_enum *)kcontrol->private_value;
 
@@ -889,7 +889,7 @@ err_free:
 
 static int cs35l43_dsp_reset(struct cs35l43_private *cs35l43)
 {
-	struct snd_soc_dapm_context *dapm = snd_soc_component_get_dapm(cs35l43->component);
+	struct snd_soc_dapm_context *dapm = snd_soc_component_to_dapm(cs35l43->component);
 	struct snd_soc_dapm_widget fake_dapm_widget = {.dapm = dapm};
 
 	unsigned int val = 0;
@@ -2545,7 +2545,7 @@ static const char * const dapm_names[] = { "SPK", "VP", "AMP Playback", "AMP Cap
 
 static void cs35l43_component_ignore_suspend(struct snd_soc_component *component)
 {
-	struct snd_soc_dapm_context *dapm = snd_soc_component_get_dapm(component);
+	struct snd_soc_dapm_context *dapm = snd_soc_component_to_dapm(component);
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(dapm_names); i++) {

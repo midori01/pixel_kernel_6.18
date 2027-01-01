@@ -1234,7 +1234,7 @@ int aoc_set_isoc_tr_info(struct aoc_chip *chip, u16 ep_id, u16 dir, struct xhci_
 	cmd.seg_ptr = ep_ring->first_seg->dma;
 	cmd.max_packet = ep_ring->bounce_buf_len;
 	cmd.cycle_state = ep_ring->cycle_state;
-	cmd.num_trbs_free = ep_ring->num_trbs_free;
+	cmd.num_trbs_free = ep_ring->num_segs * (TRBS_PER_SEGMENT - 1) - 1;
 
 	err = aoc_audio_control(CMD_OUTPUT_CHANNEL, (uint8_t *)&cmd,
 				sizeof(cmd), (uint8_t *)&cmd, chip);

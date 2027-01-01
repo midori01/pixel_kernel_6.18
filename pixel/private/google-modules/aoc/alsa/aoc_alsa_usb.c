@@ -350,7 +350,8 @@ int aoc_usb_setup_config(struct aoc_chip *achip, unsigned int reference_count,
 	ret = snd_usb_lock_shutdown(chip);
 	if (ret < 0) {
 		pr_err("%s: setup skipped. chip is shutting down (shutdown=%d, usage_count=%d)",
-		       __func__, atomic_read(&chip->shutdown), atomic_read(&chip->usage_count));
+		       __func__, atomic_read(&chip->shutdown),
+		       atomic_read(&chip->usage_count.count));
 		return -ENODEV;
 	}
 
@@ -500,7 +501,8 @@ int aoc_usb_cleanup_config(struct aoc_chip *achip, unsigned int reference_count,
 	ret = snd_usb_lock_shutdown(chip);
 	if (ret < 0) {
 		pr_info("%s: cleanup skipped. chip is shutting down (shutdown=%d, usage_count=%d)",
-			__func__, atomic_read(&chip->shutdown), atomic_read(&chip->usage_count));
+			__func__, atomic_read(&chip->shutdown),
+			atomic_read(&chip->usage_count.count));
 		return 0;
 	}
 
