@@ -26,6 +26,7 @@
 #include <linux/delayacct.h>
 #include <linux/zswap.h>
 #include <linux/swap_ops.h>
+#include <trace/hooks/mm.h>
 #include "swap.h"
 #include "swap_table.h"
 
@@ -329,12 +330,13 @@ static bool swap_can_merge(struct swap_io_ctx *ctx, struct folio *folio,
 	return sis->ops->can_merge(folio, prev_folio, prev_folio_size, rw);
 }
 
-static void swap_add_folio(struct swap_io_ctx *ctx, struct folio *folio, int rw)
+static void swap_add_folio(struct swap_io_ctx *ctx, struct folio *folio, int rw,
+			   bool write_sync)
 {
 	struct swap_info_struct *sis = __swap_entry_to_info(folio->swap);
 	struct swap_iocb *sio = ctx->sio;
 
-	if (sio && !swap_can_merge(ctx, folio, rw)) {
+	if (sio && (write_sync || !swap_can_merge(ctx, folio, rw))) {
 		if (rw == WRITE)
 			swap_write_submit(ctx);
 		else
@@ -344,6 +346,7 @@ static void swap_add_folio(struct swap_io_ctx *ctx, struct folio *folio, int rw)
 
 	if (!sio) {
 		ctx->sis = sis;
+		ctx->write_sync = write_sync;
 		ctx->sio = sio = mempool_alloc(sio_pool, GFP_NOIO);
 		sio->nr_bvecs = 0;
 		sio->len = 0;
@@ -358,8 +361,7 @@ static void swap_add_folio(struct swap_io_ctx *ctx, struct folio *folio, int rw)
 	 * which make synchronous clearing of the folio writeback flag in the
 	 * reclaim path beneficial.
 	 */
-	if (++sio->nr_bvecs == ARRAY_SIZE(sio->bvecs) ||
-	    (rw == WRITE && (sis->flags & SWP_SYNCHRONOUS_IO))) {
+	if (++sio->nr_bvecs == ARRAY_SIZE(sio->bvecs) || write_sync) {
 		if (rw == WRITE)
 			swap_write_submit(ctx);
 		else
@@ -369,7 +371,12 @@ static void swap_add_folio(struct swap_io_ctx *ctx, struct folio *folio, int rw)
 
 void __swap_writepage(struct swap_io_ctx *ctx, struct folio *folio)
 {
+	struct swap_info_struct *sis = __swap_entry_to_info(folio->swap);
+	unsigned long sis_flags;
+
 	VM_BUG_ON_FOLIO(!folio_test_swapcache(folio), folio);
+	sis_flags = data_race(sis->flags);
+	trace_android_vh_swap_writepage(&sis_flags, &folio->page);
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	if (unlikely(folio_test_pmd_mappable(folio))) {
@@ -383,7 +390,7 @@ void __swap_writepage(struct swap_io_ctx *ctx, struct folio *folio)
 
 	folio_start_writeback(folio);
 	folio_unlock(folio);
-	swap_add_folio(ctx, folio, WRITE);
+	swap_add_folio(ctx, folio, WRITE, sis_flags & SWP_SYNCHRONOUS_IO);
 }
 
 /*
@@ -482,7 +489,21 @@ void swap_read_folio(struct swap_io_ctx *ctx, struct folio *folio)
 
 	/* We have to read from slower devices. Increase zswap protection. */
 	zswap_folio_swapin(folio);
-	swap_add_folio(ctx, folio, READ);
+	if (synchronous && sis->ops == &swap_bdev_ops) {
+		bool read = false;
+
+		trace_android_rvh_swap_read_folio_bdev_sync(sis->bdev,
+			swap_folio_sector(folio) + get_start_sect(sis->bdev),
+			&folio->page, &read);
+		if (read) {
+			count_mthp_stat(folio_order(folio), MTHP_STAT_SWPIN);
+			count_memcg_folio_events(folio, PSWPIN, folio_nr_pages(folio));
+			count_vm_events(PSWPIN, folio_nr_pages(folio));
+			count_vm_events(NRSWPIN, 1);
+			goto finish;
+		}
+	}
+	swap_add_folio(ctx, folio, READ, false);
 
 finish:
 	if (workingset) {
@@ -598,7 +619,7 @@ static void swap_bdev_submit_write(struct swap_io_ctx *ctx)
 	bio->bi_iter.bi_sector = swap_folio_sector(bio_first_folio_all(bio));
 	bio_associate_blkg_from_page(bio, bio_first_folio_all(bio));
 
-	if (ctx->sis->flags & SWP_SYNCHRONOUS_IO) {
+	if (ctx->write_sync) {
 		submit_bio_wait(bio);
 		end_swap_bio_write(bio);
 	} else {
