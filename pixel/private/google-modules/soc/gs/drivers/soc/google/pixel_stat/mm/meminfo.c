@@ -57,12 +57,12 @@ void rvh_meminfo_proc_show(void *data, struct seq_file *m)
 		      pages[LRU_ACTIVE_FILE] + pages[LRU_INACTIVE_FILE] +
 		      pages[LRU_UNEVICTABLE] + sreclaimable + sunreclaim +
 		      global_node_page_state(NR_PAGETABLE) +
-		      vmalloc_nr_pages() + pcpu_nr_pages();
+		      global_node_page_state(NR_VMALLOC) + pcpu_nr_pages();
 
 	/*
 	 * When CONFIG_VMAP_STACK is enabled, the kernel allocates thread stacks via calls to
 	 * vmalloc(). So, the kernel thread stacks are already accounted for as part of the
-	 * call to vmalloc_nr_pages() above. Therefore, they should not be considered again
+	 * NR_VMALLOC count above. Therefore, they should not be considered again
 	 * to avoid double counting.
 	 */
 	if (!IS_ENABLED(CONFIG_VMAP_STACK))

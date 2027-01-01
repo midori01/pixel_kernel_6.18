@@ -25,16 +25,16 @@ struct zcomp_input {
 	u8 buffer[PAGE_SIZE];
 };
 
-void *zcomp_read_begin(struct zcomp *comp, unsigned long handle)
+void *zcomp_read_begin(struct zcomp *comp, unsigned long handle, size_t size)
 {
 	local_lock(&comp->input->lock);
-	return zs_obj_read_begin(comp->zram->mem_pool, handle,
+	return zs_obj_read_begin(comp->zram->mem_pool, handle, size,
 				this_cpu_ptr(comp->input)->buffer);
 }
 
-void zcomp_read_end(struct zcomp *comp, unsigned long handle, void *src)
+void zcomp_read_end(struct zcomp *comp, unsigned long handle, size_t size, void *src)
 {
-	zs_obj_read_end(comp->zram->mem_pool, handle, src);
+	zs_obj_read_end(comp->zram->mem_pool, handle, size, src);
 	local_unlock(&comp->input->lock);
 }
 
@@ -81,8 +81,7 @@ int zcomp_register(const char *algo_name, const struct zcomp_operation *op)
 		goto out;
 	}
 
-	strncpy(zcomp->algo_name, algo_name, len);
-	zcomp->algo_name[len] = '\0';
+	strscpy(zcomp->algo_name, algo_name);
 	zcomp->op = op;
 
 	down_write(&zcomp_rwsem);
@@ -232,11 +231,11 @@ int zcomp_decompress(struct zcomp *comp, u32 index, struct page *page)
 
 	handle = zram_get_handle(zram, index);
 	src_len = zram_get_obj_size(zram, index);
-	src = zcomp_read_begin(comp, handle);
+	src = zcomp_read_begin(comp, handle, src_len);
 
 	ret = zcomp_decompress_buf(comp, index, src, src_len, page);
 
-	zcomp_read_end(comp, handle, src);
+	zcomp_read_end(comp, handle, src_len, src);
 	return ret;
 }
 

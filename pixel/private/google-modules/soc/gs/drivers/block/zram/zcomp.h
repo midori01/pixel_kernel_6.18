@@ -58,8 +58,8 @@ bool zcomp_available_algorithm(const char *comp);
 struct zcomp *zcomp_create(const char *comp, struct zcomp_params *params,
 			   struct zram *zram, u32 prio);
 void zcomp_destroy(struct zcomp *comp);
-void *zcomp_read_begin(struct zcomp *comp, unsigned long handle);
-void zcomp_read_end(struct zcomp *comp, unsigned long handle, void *src);
+void *zcomp_read_begin(struct zcomp *comp, unsigned long handle, size_t size);
+void zcomp_read_end(struct zcomp *comp, unsigned long handle, size_t size, void *src);
 
 int zcomp_compress(struct zcomp *comp, u32 index, struct page *page,
 			struct bio *bio);

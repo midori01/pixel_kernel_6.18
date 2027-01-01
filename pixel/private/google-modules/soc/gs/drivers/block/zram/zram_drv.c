@@ -2645,11 +2645,11 @@ static int read_incompressible_page(struct zram *zram, struct page *page,
 	void *src, *dst;
 
 	handle = zram_get_handle(zram, index);
-	src = zs_obj_read_begin(zram->mem_pool, handle, NULL);
+	src = zs_obj_read_begin(zram->mem_pool, handle, PAGE_SIZE, NULL);
 	dst = kmap_local_page(page);
 	copy_page(dst, src);
 	kunmap_local(dst);
-	zs_obj_read_end(zram->mem_pool, handle, src);
+	zs_obj_read_end(zram->mem_pool, handle, PAGE_SIZE, src);
 
 	return 0;
 }
@@ -2676,9 +2676,9 @@ static int read_from_zspool_raw(struct zram *zram, struct page *page, u32 index)
 	 * No decompression takes place here, as we read raw compressed data.
 	 */
 	dst = kmap_local_page(page);
-	src = zs_obj_read_begin(zram->mem_pool, handle, dst);
+	src = zs_obj_read_begin(zram->mem_pool, handle, size, dst);
 	memmove(dst, src, size);
-	zs_obj_read_end(zram->mem_pool, handle, src);
+	zs_obj_read_end(zram->mem_pool, handle, size, src);
 	kunmap_local(dst);
 
 	memzero_page(page, size, PAGE_SIZE - size);

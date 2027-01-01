@@ -7,7 +7,6 @@
  */
 
 #include "linux/cpumask.h"
-#include "linux/delay.h"
 #include "linux/spinlock.h"
 #include <linux/cpu.h>
 #include <linux/cpuhotplug.h>
@@ -26,11 +25,6 @@
 #include "pixel_mm.h"
 #include "cma.h"
 #include "deferred-free-helper.h"
-
-#define READ_SWAP_CACHE_ASYNC_SPIN_COUNT 8
-#define READ_SWAP_CACHE_ASYNC_DELAY_US 5
-#define READ_SWAP_CACHE_ASYNC_SLEEP_MIN 10
-#define READ_SWAP_CACHE_ASYNC_SLEEP_MAX 15
 
 static struct task_struct *tsk_kswapd, *tsk_kcompactd;
 static atomic_t gup_longterm_pinning_count = ATOMIC_INIT(0);
@@ -348,21 +342,6 @@ static void rvh_gup_longterm_locked(void *data,
 	}
 }
 
-#if IS_ENABLED(CONFIG_DEBUG_VM)
-static void reset_page_oem_fields(unsigned long *check_flags)
-{
-	*check_flags = *check_flags & ~(1UL << PG_oem_reserved_1);
-}
-
-static void vh_free_one_page_flag_check(void *data, unsigned long *check_flags)
-{
-	if (kasan_enabled() || !want_init_on_free())
-		return;
-
-	reset_page_oem_fields(check_flags);
-}
-#endif
-
 VENDOR_MM_RW(kcompactd_cpu_affinity);
 
 static ssize_t fail_of_gup_longterm_locked_show(struct kobject *kobj,
@@ -440,20 +419,6 @@ static ssize_t deferred_free_thread_nice_store(struct kobject *kobj,
 }
 
 VENDOR_MM_RW(deferred_free_thread_nice);
-
-static void rvh_read_swap_cache_async_schedule_timeout(void *data, size_t *count, bool *skip)
-{
-	*skip = true;
-
-	//spin before sleep
-	if (*count < READ_SWAP_CACHE_ASYNC_SPIN_COUNT) {
-		*count = *count + 1;
-		udelay(READ_SWAP_CACHE_ASYNC_DELAY_US);
-		return;
-	}
-
-	usleep_range(READ_SWAP_CACHE_ASYNC_SLEEP_MIN, READ_SWAP_CACHE_ASYNC_SLEEP_MAX);
-}
 
 static bool rt_disallow_wmark_bypass;
 
@@ -589,13 +554,6 @@ static int vh_mm_init(void)
 	if (ret)
 		goto out_err;
 
-#if IS_ENABLED(CONFIG_DEBUG_VM)
-	ret = register_trace_android_vh_free_one_page_flag_check(
-		vh_free_one_page_flag_check, NULL);
-	if (ret)
-		goto out_err;
-#endif
-
 	ret = register_trace_android_vh_tune_swappiness(vh_vmscan_tune_swappiness, NULL);
 	if (ret)
 		goto out_err;
@@ -633,11 +591,6 @@ static int vh_mm_init(void)
 
 	ret = register_trace_android_vh_ra_alloc_retry(
 				vh_ra_alloc_retry, NULL);
-	if (ret)
-		goto out_err;
-
-	ret = register_trace_android_rvh_read_swap_cache_async_timeout
-			(rvh_read_swap_cache_async_schedule_timeout, NULL);
 	if (ret)
 		goto out_err;
 

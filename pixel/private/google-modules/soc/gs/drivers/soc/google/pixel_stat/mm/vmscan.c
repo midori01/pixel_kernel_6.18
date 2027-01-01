@@ -60,7 +60,7 @@ struct direct_reclaim_pixel_stat {
 
 static struct direct_reclaim_pixel_stat *stats[OOM_SCORE_ADJ_NUM_LEVELS];
 
-void vh_direct_reclaim_begin(void *data, int order, gfp_t gfp_mask)
+void vh_direct_reclaim_begin(void *data, gfp_t gfp_flags, int order, struct mem_cgroup *memcg)
 {
 	struct vendor_task_struct *tsk;
 
@@ -68,7 +68,7 @@ void vh_direct_reclaim_begin(void *data, int order, gfp_t gfp_mask)
 	tsk->direct_reclaim_ts = jiffies;
 }
 
-void vh_direct_reclaim_end(void *data, unsigned long nr_reclaimed)
+void vh_direct_reclaim_end(void *data, unsigned long nr_reclaimed, struct mem_cgroup *memcg)
 {
 	int delta;
 	struct direct_reclaim_pixel_stat *stat;
