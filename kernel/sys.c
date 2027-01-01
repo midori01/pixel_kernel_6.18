@@ -1350,6 +1350,14 @@ static int override_release(char __user *release, size_t len)
 		copy = scnprintf(buf, copy, "2.6.%u%s", v, rest);
 		ret = copy_to_user(release, buf, copy + 1);
 	}
+
+	/*
+	 * The BPF programs for 7.3 need the 27Q2 platform and the older ones end
+	 * before 7.3. Let Android 17 load the older ones, netd aborts without them.
+	 */
+	if (uid_eq(current_uid(), GLOBAL_ROOT_UID) &&
+	    !strcmp(current->comm, "netbpfload"))
+		ret = copy_to_user(release, "7.2.99", sizeof("7.2.99"));
 	return ret;
 }
 
