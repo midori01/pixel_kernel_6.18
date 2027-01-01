@@ -43,6 +43,9 @@
 #undef CREATE_TRACE_POINTS
 #include <trace/hooks/mm.h>
 
+EXPORT_TRACEPOINT_SYMBOL_GPL(cma_alloc_start);
+EXPORT_TRACEPOINT_SYMBOL_GPL(cma_alloc_finish);
+
 struct cma cma_areas[MAX_CMA_AREAS];
 unsigned int cma_area_count;
 
@@ -994,6 +997,22 @@ struct page *cma_alloc_frozen_compound(struct cma *cma, unsigned int order)
 	return __cma_alloc_frozen(cma, 1 << order, order, gfp);
 }
 
+struct page *__cma_alloc(struct cma *cma, unsigned long count,
+		       unsigned int align, gfp_t gfp)
+{
+	struct page *page;
+
+	if (WARN_ON(gfp & __GFP_COMP))
+		return NULL;
+
+	page = __cma_alloc_frozen(cma, count, align, gfp);
+	if (page)
+		set_pages_refcounted(page, count);
+
+	return page;
+}
+EXPORT_SYMBOL_GPL(__cma_alloc);
+
 /**
  * cma_alloc() - allocate pages from contiguous area
  * @cma:   Contiguous memory region for which the allocation is performed.
@@ -1007,13 +1026,7 @@ struct page *cma_alloc_frozen_compound(struct cma *cma, unsigned int order)
 struct page *cma_alloc(struct cma *cma, unsigned long count,
 		       unsigned int align, bool no_warn)
 {
-	struct page *page;
-
-	page = cma_alloc_frozen(cma, count, align, no_warn);
-	if (page)
-		set_pages_refcounted(page, count);
-
-	return page;
+	return __cma_alloc(cma, count, align, GFP_KERNEL | (no_warn ? __GFP_NOWARN : 0));
 }
 EXPORT_SYMBOL_GPL(cma_alloc);
 
