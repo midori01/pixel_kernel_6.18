@@ -2015,6 +2015,7 @@ int swp_swapcount(swp_entry_t entry)
 
 	return count < 0 ? 0 : count;
 }
+EXPORT_SYMBOL_GPL(swp_swapcount);
 
 /*
  * folio_maybe_swapped - Test if a folio covers any swap slot with count > 0.
