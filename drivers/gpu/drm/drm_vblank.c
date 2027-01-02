@@ -1324,7 +1324,7 @@ int drm_crtc_wait_one_vblank(struct drm_crtc *crtc)
 
 	ret = wait_event_timeout(vblank->queue,
 				 last != drm_vblank_count(dev, pipe),
-				 msecs_to_jiffies(1000));
+				 msecs_to_jiffies(100));
 
 	drm_WARN(dev, ret == 0, "vblank wait timed out on crtc %i\n", pipe);
 
